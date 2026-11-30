@@ -34,7 +34,6 @@ Data/
   output/baac/                    final JSON, data-quality report (generated)
 Dockerfile, docker-compose.yml    the stack: Airflow 3.1 + OLAP warehouse (PostgreSQL 16) + pgAdmin
 docker/pgadmin/servers.json       the warehouse, pre-registered in pgAdmin
-docker/airflow-course.override.yml  optional: run the DAG in the course Airflow stack instead
 .env.example                      settings and secrets of the stack (copy to .env)
 requirements.txt                  Python libraries (pinned to the Airflow 3.1.0 constraints)
 ```
@@ -134,15 +133,6 @@ On the command line the warehouse is reached on `localhost:WAREHOUSE_PORT` with 
   `.env`, then `docker compose up -d` (the DAG gets one task group per year).
 * Each year writes its own files (`Data/staging/baac/<year>/`, `..._<year>.json`) and replaces
   only its own crash measures in the fact table: re-running never duplicates rows.
-
-### Alternative: the course Airflow stack
-
-`docker/airflow-course.override.yml` adds the project to the course stack
-(`~/5IF/dataengtp/02_airflow`) without editing its compose file: add
-`BIKEABILITY_HOME=<repo>` and `COMPOSE_FILE=docker-compose.yml:<repo>/docker/airflow-course.override.yml`
-to its `.env`, `docker compose up -d` there, and create the Airflow connection `bikeability_dwh`
-(Postgres; Extra `{"dwh_schema": "gold"}`). Do not run the DAG in both stacks at the same time:
-they share `Data/`.
 
 ### Parameters
 
