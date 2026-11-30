@@ -73,24 +73,34 @@ def test_sources_end_to_end(settings):
 
 
 def test_warehouse_end_to_end(settings, dwh):
-    from bikeability.warehouse import dim_date, dim_infrastructure, dim_segment, fact_velov, schema
+    from bikeability.warehouse import bronze, dbt
     from bikeability.warehouse.db import connect
 
     for step in (lanes.stage, matching.run, stats.run, velov_matching.run):
         step(settings)
-    schema.create_schema(dwh, recreate=True)
-    dim_date.load(settings, dwh)
-    dim_infrastructure.load(settings, dwh)
-    dim_segment.load(settings, dwh)
-    velov = fact_velov.load(settings, dwh)
-    again = fact_velov.load(settings, dwh)
+    bronze.create_schema(dwh, recreate=True)
 
-    assert velov["rows"] > 0 and velov["days"] >= 2
-    assert again["rows"] == velov["rows"]
-    with connect(dwh) as conn, conn.cursor() as cur:
-        cur.execute("SELECT count(*) FROM fact_segment_velov")
-        rows = cur.fetchone()[0]
-        cur.execute("SELECT grandlyon_values FROM dim_infrastructure WHERE infra_code = 'LANE'")
-        lane_values = cur.fetchone()[0]
-    assert rows == velov["rows"]
-    assert "Bande Cyclable" in lane_values
+    def load_and_build() -> dict:
+        bronze.load_osm_segments(settings, dwh)
+        bronze.load_velov(settings, dwh)
+        bronze.load_grandlyon_lanes(settings, dwh)
+        dbt.build(dwh)
+        with connect(dwh) as conn, conn.cursor() as cur:
+            counts = {}
+            for table in ("bronze.osm_segments", "bronze.velov_station_days", "gold.dim_segment",
+                          "gold.fact_segment_velov", "gold.dim_date"):
+                cur.execute(f"SELECT count(*) FROM {table}")
+                counts[table] = cur.fetchone()[0]
+            cur.execute("SELECT count(DISTINCT date_key) FROM gold.fact_segment_velov")
+            counts["velov_days"] = cur.fetchone()[0]
+            cur.execute("SELECT grandlyon_values FROM gold.dim_infrastructure WHERE infra_code = 'LANE'")
+            counts["lane_values"] = cur.fetchone()[0]
+        return counts
+
+    first = load_and_build()
+    again = load_and_build()  # same files: same rows, no duplicates
+
+    assert first["gold.fact_segment_velov"] > 0 and first["velov_days"] >= 2
+    assert first["gold.dim_segment"] == first["bronze.osm_segments"]
+    assert again == first
+    assert "Bande Cyclable" in first["lane_values"]

@@ -1,0 +1,15 @@
+# Login from environment variables only (no credentials in the repository).
+# In Airflow they come from the bikeability_dwh connection (bikeability.warehouse.dbt);
+# on the command line, export the DWH_* variables of .env.example.
+bikeability:
+  target: warehouse
+  outputs:
+    warehouse:
+      type: postgres
+      host: "{{ env_var('DWH_HOST', 'localhost') }}"
+      port: "{{ env_var('DWH_PORT', '5440') | as_number }}"
+      dbname: "{{ env_var('DWH_DB', 'bikeability') }}"
+      schema: "{{ env_var('DWH_SCHEMA', 'gold') }}"
+      user: "{{ env_var('DWH_USER') }}"
+      password: "{{ env_var('DWH_PASSWORD') }}"
+      threads: 4

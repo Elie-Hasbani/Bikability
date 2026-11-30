@@ -29,6 +29,8 @@ x-airflow-common:
     BAAC_FIRST_YEAR: ${BAAC_FIRST_YEAR:-2021}
     BAAC_LAST_YEAR: ${BAAC_LAST_YEAR:-2025}
     OSM_PBF_FILE: ${OSM_PBF_FILE:-}
+    # dbt project (silver and gold layers), run by the last task of the DAG
+    DBT_PROJECT_DIR: /opt/airflow/dbt
     # Airflow Connection "bikeability_dwh" to the warehouse service (read by the warehouse tasks)
     DWH_CONN_ID: bikeability_dwh
     AIRFLOW_CONN_BIKEABILITY_DWH: >-
@@ -44,6 +46,7 @@ x-airflow-common:
     - ./config:/opt/airflow/config
     - ./plugins:/opt/airflow/plugins
     - ./tests:/opt/airflow/tests
+    - ./dbt:/opt/airflow/dbt
   user: "${AIRFLOW_UID:-50000}:0"
   depends_on:
     &airflow-common-depends-on

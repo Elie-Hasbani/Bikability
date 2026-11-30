@@ -12,11 +12,12 @@ Implemented so far:
 | BAAC road crashes | For every year 2021–2025: BAAC csv files → cyclist crashes of the Grand Lyon, attached to an OSM street, with the infrastructure where the crash happened (`infra_code`), quality-checked, exported as a JSON document grouped by OSM road name. |
 | Grand Lyon cycle lanes | Lanes from the Grand Lyon WFS in the `infra_code` vocabulary, matched to the OSM streets. |
 | Vélo'v | GBFS polled every 15 min (DAG `velov_poll`), daily statistics per station, stations matched to the streets within 300 m. |
-| Gold star schema (PostgreSQL) | Creates the star schema and loads `dim_date`, `dim_infrastructure`, `dim_segment` (SCD 2), the crash measures of `fact_segment_bikeability` and `fact_segment_velov`. |
+| Bronze layer (PostgreSQL, Python) | Copies the staged files of each source into the `bronze` schema: OSM segments per extract, crashes per BAAC year, Vélo'v station days, Grand Lyon lanes. |
+| Silver and gold layers (dbt) | `dbt build`, the last task of the DAG: silver views, the segment history (dbt snapshot, SCD 2), the gold star schema `dim_date`, `dim_infrastructure`, `dim_segment`, `fact_segment_bikeability` (crash measures) and `fact_segment_velov`, then 80 tests. |
 
 Still placeholders (`EmptyOperator`): the downloads of the OSM extract and of the BAAC csv files
-(put in `Data/` by hand), bike parking, pumps, Criter counters, slopes, the index components of
-`fact_segment_bikeability` and the map export.
+(put in `Data/` by hand), bike parking, pumps, Criter counters and slopes. The index itself is
+not computed yet (next dbt model).
 
 ## Repository layout
 
@@ -33,7 +34,8 @@ src/bikeability/
   baac/                           BAAC pipeline, one module per step (pipeline.py runs them)
   grandlyon/                      Grand Lyon cycle lanes -> streets (pipeline.py runs them)
   velov/                          Vélo'v GBFS polls -> station days -> streets
-  warehouse/                      gold star schema: DDL (schema.py), one loader per table (load.py runs them)
+  warehouse/                      bronze.py (bronze tables), dbt.py (runs dbt), seeds.py, load.py (command line)
+dbt/                              dbt project: silver and gold models, snapshot, seeds, tests
 tests/                            pytest, synthetic sample data in tests/data/
 Data/
   BAAC/                           raw BAAC csv files, 4 per year 2021-2025 (caract, lieux, vehicules, usagers)
@@ -136,7 +138,7 @@ on the command line, `localhost:WAREHOUSE_PORT` with the `WAREHOUSE_*` login of 
 
 ## The Airflow DAG
 
-`bikeability_pipeline`, monthly, `catchup=False`, one active run at a time, 74 tasks. Solid boxes
+`bikeability_pipeline`, monthly, `catchup=False`, one active run at a time, 72 tasks. Solid boxes
 are implemented, dashed boxes are mocks. Each year 2021–2025 has its own task group `baac_<year>`:
 `check_files` fails when one of its 4 csv files is missing, which stops that year only (the run
 then ends failed, the other years are processed).
@@ -148,31 +150,33 @@ flowchart LR
   subgraph year["baac_YYYY — one group per year 2021…2025"]
     c0[check_files] --> b1[ingest_csv] --> b2[filter_grand_lyon] --> b3[filter_bikes] --> b4[merge_tables]
     b4 --> b5[match_osm_streets] --> b6[assign_infra_code] --> b7[quality_checks] --> b8[export_json]
-    b8 --> wf[load_fact_crashes]
+    b8 --> bc[load_bronze_crashes]
   end
   osm --> b2
-  subgraph warehouse
-    w0[create_schema] --> wd[load_dim_date] & wi[load_dim_infrastructure] & ws[load_dim_segment]
-    wd & ws --> wv[load_fact_velov]
+  subgraph bronze
+    w0[create_bronze] --> ws[load_bronze_segments]
   end
   start --> w0
   osm --> ws
-  wd & wi & ws --> wf
+  w0 --> bc
   subgraph grandlyon
-    g0[stage_lanes] --> g1[match_lanes] --> g3[quality_checks]
+    g0[stage_lanes] --> g1[match_lanes] --> g3[quality_checks] --> gb[load_bronze_grandlyon]
   end
   subgraph velov
-    v0[station_days] --> v1[match_stations] --> v2[quality_checks]
+    v0[station_days] --> v1[match_stations] --> v2[quality_checks] --> vb[load_bronze_velov]
   end
   start --> gl[ingest_grandlyon_wfs] --> g0
   start --> iv[ingest_velov_stations] --> v0
   osm --> g1 & v1
-  v2 --> wv
+  w0 --> gb & vb
   start --> is[ingest_grandlyon_services]:::mock & ic[ingest_criter]:::mock --> ls[load_services]:::mock
   start --> it[ingest_terrain]:::mock --> lt[load_terrain]:::mock
-  wf & g3 & v2 & ls & lt & wd & wi & ws --> fi[load_fact_index]:::mock --> ex[export_map]:::mock
+  ws & bc & gb & vb & ls & lt --> dbt[dbt_build]
   classDef mock stroke-dasharray: 5 5
 ```
+
+The last task, `dbt_build`, refreshes silver and gold and runs every dbt test: a failing test
+fails the run.
 
 The Vélo'v statuses come from a second DAG, `velov_poll` (every 15 minutes, one JSONL line per
 station and poll in `Data/Velov/status/`), and the station list from `velov_stations` (daily).
@@ -262,24 +266,78 @@ docker compose exec -e TEST_DWH=1 -e DWH_HOST=warehouse -e DWH_PORT=5432 -e DWH_
   bash -c "pip install -q pytest && python -m pytest -v -p no:cacheprovider /opt/airflow/tests"
 ```
 
-The warehouse test creates and recreates the database `bikeability_test`, never `bikeability`.
-Without `TEST_DWH=1` it is skipped.
+The warehouse test creates and recreates the database `bikeability_test`, never `bikeability`:
+it loads bronze from the sample data, runs `dbt build`, then does both again and checks that
+nothing changed (no duplicates). Without `TEST_DWH=1` it is skipped.
 
-## Gold star schema (PostgreSQL)
+## Warehouse: bronze (Python), silver and gold (dbt)
 
-Database `bikeability`, schema `gold`, in the `warehouse` service of the stack (PostgreSQL 16,
-host port `WAREHOUSE_PORT` = 5440). PostGIS is not used: geometries are WKT text (EPSG:4326).
-DDL: `src/bikeability/warehouse/schema.py`.
+Database `bikeability` in the `warehouse` service of the stack (PostgreSQL 16, host port
+`WAREHOUSE_PORT` = 5440). PostGIS is not used: geometries are WKT text (EPSG:4326). Medallion
+layers, one schema each:
+
+| Schema | Built by | Content |
+|---|---|---|
+| `bronze` | Airflow, Python (`src/bikeability/warehouse/bronze.py`) | `osm_segments` (one row per OSM way and extract), `baac_crashes` (one row per crash, with the OSM way of its street), `velov_station_days`, `velov_station_segments`, `grandlyon_segment_lanes`. Each load replaces the slice it owns: an OSM extract, a BAAC year, the Vélo'v days, so a re-run never duplicates rows. |
+| `silver` | dbt views (`dbt/models/silver/`) and seeds | `stg_osm_segments` (latest extract), `stg_crashes` (crashes on the cycling network), `stg_velov_segment_days` (stations within 300 m summed per way and day), `stg_grandlyon_lanes`; seeds `infrastructure_types` and `french_public_holidays`. |
+| `snapshots` | dbt snapshot (`dbt/snapshots/snap_segments.yml`) | history of every OSM way (SCD 2, check strategy on the tracked attributes). |
+| `gold` | dbt tables (`dbt/models/gold/`) | the star schema below. |
 
 ```bash
-PYTHONPATH=src python -m bikeability.warehouse.load                      # schema, dimensions, crashes 2021-2025 (≈ 20 s)
-PYTHONPATH=src python -m bikeability.warehouse.load --step load_dim_segment
-PYTHONPATH=src python -m bikeability.warehouse.load --recreate             # drop the schema first
+# command line, against the warehouse of the stack (DWH_* or WAREHOUSE_* variables of .env)
+PYTHONPATH=src python -m bikeability.warehouse.load                      # bronze loads, then dbt build
+PYTHONPATH=src python -m bikeability.warehouse.load --step dbt_build     # only dbt
+PYTHONPATH=src python -m bikeability.warehouse.load --recreate           # drop bronze, silver, snapshots, gold first
+PYTHONPATH=src python -m bikeability.warehouse.seeds                     # rewrite dbt/seeds/*.csv from the Python definitions
+```
+
+In the Docker image dbt runs from its own virtualenv (`DBT_BIN`), and `dbt/profiles.yml` reads
+the login from the `DWH_*` variables, which the task sets from the Airflow connection
+`bikeability_dwh`. Lineage graph and documentation of the dbt project:
+
+```bash
+docker compose exec airflow-scheduler bash -c \
+  '$DBT_BIN docs generate --project-dir /opt/airflow/dbt --profiles-dir /opt/airflow/dbt'
+# then open the generated site (dbt/target/) with `dbt docs serve`
+```
+
+```mermaid
+flowchart LR
+  subgraph bronze
+    bo[osm_segments]
+    bc[baac_crashes]
+    bd[velov_station_days]
+    bp[velov_station_segments]
+    bg[grandlyon_segment_lanes]
+  end
+  subgraph silver
+    so[stg_osm_segments]
+    sc[stg_crashes]
+    sv[stg_velov_segment_days]
+    sg[stg_grandlyon_lanes]
+    si[(infrastructure_types)]
+    sh[(french_public_holidays)]
+  end
+  subgraph gold
+    dd[dim_date]
+    di[dim_infrastructure]
+    ds[dim_segment]
+    fb[fact_segment_bikeability]
+    fv[fact_segment_velov]
+  end
+  bo --> so --> snap[(snap_segments)] --> ds
+  bc --> sc
+  bd & bp --> sv
+  bg --> sg
+  sh & sc --> dd
+  si --> di
+  sc & dd & ds & di --> fb
+  sv & dd & ds --> fv
 ```
 
 Changes from the Project 1 model: `dim_period` is replaced by `dim_date` (grain: the day),
-`dim_area` is dropped, and the Vélo'v measures move to their own fact table, which has no
-infrastructure dimension.
+`dim_area` is dropped, the Vélo'v measures move to their own fact table, which has no
+infrastructure dimension, and the index columns are not built yet.
 
 ```mermaid
 erDiagram
@@ -289,28 +347,17 @@ erDiagram
   dim_date ||--o{ fact_segment_velov : date_key
   dim_segment ||--o{ fact_segment_velov : segment_key
   fact_segment_bikeability {
-    int date_key PK
-    bigint segment_key PK
-    smallint infra_key PK
+    int date_key FK
+    bigint segment_key FK
+    smallint infra_key FK
+    smallint crash_year
     int crash_count
     int crash_severe_count
     numeric crash_rate_per_km
-    numeric avg_gradient_pct
-    numeric max_gradient_pct
-    int car_daily_flow
-    int bike_parking_spaces
-    int pump_count
-    boolean sources_agree
-    numeric s_infra
-    numeric s_safety
-    numeric s_traffic
-    numeric s_slope
-    numeric s_services
-    numeric bikeability_index
   }
   fact_segment_velov {
-    int date_key PK
-    bigint segment_key PK
+    int date_key FK
+    bigint segment_key FK
     int velov_station_count
     numeric avg_bikes
     numeric avg_docks
@@ -353,42 +400,52 @@ erDiagram
   }
 ```
 
-| Table | Content | Load |
+| Gold model | Content | Materialization |
 |---|---|---|
-| `dim_date` | one row per day, 2019-01-01 → 31 Dec of the current year: year, quarter, month (+ French name), ISO week, day of week (+ name), weekend, French public holidays | upsert |
-| `dim_infrastructure` | the 7 `infra_code` + `N/A` (key 0): labels, `is_separated`, `protection_score`, OSM rule, `grandlyon_values` (the Grand Lyon lane types mapped to the code) | upsert, fixed keys |
-| `dim_segment` | every street segment (OSM way) extracted for the Métropole de Lyon: name, highway class, ref, surface, maxspeed (km/h), lit, oneway, cycleway tags, bicycle access, `osm_infra_code` (OSM tag rule), length, WKT geometry | SCD 2 (below) |
-| `fact_segment_bikeability` | grain segment × day × infrastructure. Crash measures from the BAAC JSON; the other measures and index components stay empty until their sources are loaded | reset the year's crash measures, upsert, delete empty rows |
-| `fact_segment_velov` | grain segment × day: Vélo'v stations within 300 m, average bikes and docks, estimated daily departures | replace the days present in the staging |
+| `dim_date` | one row per day, 2019-01-01 → 31 Dec of the current year (or of the latest BAAC year): year, quarter, month (+ French name), ISO week, day of week (+ name), weekend, French public holidays | table |
+| `dim_infrastructure` | the 7 `infra_code` + `N/A` (key 0): labels, `is_separated`, `protection_score`, OSM rule, `grandlyon_values` (the Grand Lyon lane types mapped to the code) | table, from the seed |
+| `dim_segment` | every version of every street segment (OSM way) of the Métropole: name, highway class, ref, surface, maxspeed (km/h), lit, oneway, cycleway tags, bicycle access, `osm_infra_code`, length, WKT geometry | table, from the snapshot (SCD 2, below) |
+| `fact_segment_bikeability` | grain segment × day × infrastructure: crash count, severe crashes, crash rate per km | incremental, delete+insert per `crash_year` |
+| `fact_segment_velov` | grain segment × day: Vélo'v stations within 300 m, average bikes and docks, estimated daily departures | incremental, delete+insert per `date_key` |
+
+**Incremental facts.** Each fact keeps the `loaded_at` of its bronze rows. A build only
+recomputes the BAAC years (or Vélo'v days) reloaded in bronze since the last build, and replaces
+each of them as a whole, so a reload never duplicates rows or leaves stale ones
+(`dbt build --full-refresh` rebuilds everything). Indexes on the keys come from the dbt configs.
 
 **`dim_segment` (SCD 2).** Snapshot date = date of the OSM extract (`rhone-alpes-261102` →
-2026-11-02). Tracked attributes (name, class, ref, surface, maxspeed, lit, oneway, cycleway,
-bicycle, `osm_infra_code`) are hashed: when the hash changes in a newer extract, the current
-version is closed (`valid_to` = snapshot − 1 day) and a new one starts at the snapshot. Ways that
-disappear are closed the same way. Geometry and length are overwritten (type 1). The first load
-starts at 1900-01-01 so that older facts find their segment; re-loading the same extract changes
-nothing and an older extract is refused (all checked on a test schema).
+2026-11-02). The dbt snapshot compares the tracked attributes (name, class, ref, surface,
+maxspeed, lit, oneway, cycleway, bicycle, `osm_infra_code`) of the latest extract with the current
+versions: a change closes the current version (`valid_to` = new extract − 1 day) and opens a new
+one; a way that disappears is closed the day before the first extract without it. Geometry and
+length of the current version are overwritten (type 1). The versions of the first extract start
+at 1900-01-01 so that older facts find their segment. `segment_key` is a hash of the snapshot
+row id, stable from one build to the next. Checked on a test database with a second extract
+containing a renamed street and a removed way.
 
-**Crash facts** (task `baac_<year>.load_fact_crashes`, one per year). The JSON gives `num_acc`, road, `infra_code` and date. The link with the
-warehouse is the street name: the JSON road and `dim_segment.street_name` are compared after
-normalisation (case, accents, punctuation). A street has several segments: the crash goes to the
-segment of its street, valid on the crash date (SCD 2), nearest to the crash location. The
-location and the severity are not in the JSON: they are looked up by `num_acc` in the staging
-file of the same run (the load stops if road, date or `infra_code` disagree, or if a street has
-no segment). In 2025 the median distance crash → segment is 2.4 m; 3 crashes are far from their
-address street (66, 185 and 391 m: the BAAC position is far from the street named in the address). A crash whose
-street is not in `dim_segment` cannot get a segment: it happened off the cycling network (A42
-motorway in 2021, Montée de la Rochette, tagged `bicycle=no`, in 2022 and 2023). It is reported
-in the task summary and log, and not loaded (1 crash per year in 2021–2023).
-`crash_severe_count` counts crashes with a cyclist killed or hospitalised; `crash_rate_per_km`
-= crashes / segment length, not additive (recompute it from sums when aggregating).
+**Crash facts.** The bronze load (`baac_<year>.load_bronze_crashes`) attaches each crash to an OSM
+way: the crash road (JSON) and the OSM street names are compared after normalisation (case,
+accents, punctuation), and the crash goes to the segment of its street nearest to the crash
+location (location and severity looked up by `num_acc` in the staging file of the same run; the
+load stops if road, date or `infra_code` disagree). dbt then joins the crash to the version of
+that way valid on the crash date. In 2025 the median distance crash → segment is 2.4 m. A crash
+whose street is not in the OSM layer happened off the cycling network (A42 motorway in 2021,
+Montée de la Rochette, tagged `bicycle=no`, in 2022 and 2023): it stays in bronze and the dbt test
+`warn_crashes_off_network` reports it as a warning. `crash_severe_count` counts crashes with a
+cyclist killed or hospitalised; `crash_rate_per_km` = crashes / segment length, not additive.
+
+**dbt tests** (80 nodes run by `dbt build`, models and seeds included): `unique` / `not_null` on
+every key, `relationships` from the facts to the dimensions and from silver to the seeds,
+`accepted_values` on the infrastructure codes and the day of week, and singular tests in
+`dbt/tests/`: fact grains, every silver crash counted once in gold, 0 ≤ severe ≤ crashes, one
+current version per OSM way.
 
 **Grand Lyon lanes on the streets** (task `grandlyon.match_lanes`, file
 `Data/staging/grandlyon/segment_lanes.parquet`). A built lane is attached to an OSM street when it
 covers at least half of the street within 10 m and runs in the same direction (within 20°); with
 several lanes the most protective type wins. The file gives, per street, the Grand Lyon code, the
-OSM code and whether they agree. It is not in the warehouse yet: it feeds the infrastructure of
-the index rows (`load_fact_index`, placeholder).
+OSM code and whether they agree. It is loaded into `bronze.grandlyon_segment_lanes` and cleaned in
+`silver.stg_grandlyon_lanes`, ready for the index model.
 
 
 ## Results 2021–2025

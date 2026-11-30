@@ -1,0 +1,9 @@
+infra_key,infra_code,label_fr,label_en,is_separated,protection_score,osm_rule,grandlyon_values
+0,N/A,Indéterminé,Infrastructure could not be determined,,,no rule applies,
+1,TRACK,Piste cyclable,Cycle track physically separated from motor traffic,true,1.0,"highway=cycleway, or cycleway[:both|:left|:right]=track|separate|opposite_track",Piste Cyclable
+2,SHARED_PATH,Voie verte / aire piétonne,"Greenway, path or pedestrian area shared with pedestrians, no motor traffic",true,0.85,highway=path|footway|bridleway|pedestrian without cycleway tag,Voie verte
+3,LANE,Bande cyclable,Painted cycle lane on the carriageway,false,0.55,cycleway[:both|:left|:right]=lane,Bande Cyclable|Chaussée à voie centrale banalisée (CVCB)
+4,BUS_LANE,Couloir bus ouvert aux vélos,Bus lane open to bicycles,false,0.5,cycleway[:both|:left|:right]=share_busway|opposite_share_busway,Couloir bus vélo élargi|Couloir bus vélo non élargi
+5,CONTRAFLOW,Double sens cyclable,One-way street where bicycles ride both ways,false,0.45,"cycleway[:both|:left|:right]=opposite|opposite_lane, or oneway=yes and oneway:bicycle=no",Double sens cyclable
+6,CALM_STREET,Zone apaisée (≤ 30 km/h),"Mixed traffic limited to 30 km/h or less (zone 30, zone de rencontre)",false,0.4,"highway=living_street, or maxspeed <= 30",Vélorue
+7,MIXED_TRAFFIC,Circulation générale,"Mixed traffic above 30 km/h, no cycling facility",false,0.0,"road (highway=primary...service) with maxspeed > 30 or unknown, no cycleway tag",

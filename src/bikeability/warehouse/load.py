@@ -8,20 +8,21 @@ import time
 from typing import Any, Callable, Mapping
 
 from bikeability.config import Settings, baac_years
-from bikeability.warehouse import dim_date, dim_infrastructure, dim_segment, fact_crashes, fact_velov, schema
+from bikeability.warehouse import bronze, dbt
 from bikeability.warehouse.db import WarehouseSettings
 
 log = logging.getLogger(__name__)
 
-# Order matters: the fact table needs every dimension. load_fact_crashes runs once per year.
-YEARLY_STEPS = ("load_fact_crashes",)
+# Bronze loads (Python) then dbt build (silver, snapshot, gold, tests). load_bronze_crashes
+# runs once per BAAC year.
+YEARLY_STEPS = ("load_bronze_crashes",)
 STEPS: dict[str, Callable[[Settings, WarehouseSettings], dict]] = {
-    "create_schema": lambda settings, dwh: schema.create_schema(dwh),
-    "load_dim_date": dim_date.load,
-    "load_dim_infrastructure": dim_infrastructure.load,
-    "load_dim_segment": dim_segment.load,
-    "load_fact_crashes": fact_crashes.load,
-    "load_fact_velov": fact_velov.load,
+    "create_bronze": lambda settings, dwh: bronze.create_schema(dwh),
+    "load_bronze_segments": bronze.load_osm_segments,
+    "load_bronze_crashes": bronze.load_crashes,
+    "load_bronze_velov": bronze.load_velov,
+    "load_bronze_grandlyon": bronze.load_grandlyon_lanes,
+    "dbt_build": lambda settings, dwh: dbt.build(dwh),
 }
 
 
@@ -41,20 +42,21 @@ def run_step(step: str, params: Mapping[str, Any] | None = None, settings: Setti
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Load the gold star schema (PostgreSQL)")
+    parser = argparse.ArgumentParser(description="Load the bronze layer, then build silver and gold with dbt")
     parser.add_argument("--year", type=int, action="append",
                         help="BAAC year of the crashes (repeatable; default: BAAC_FIRST_YEAR-BAAC_LAST_YEAR)")
     parser.add_argument("--data-dir", help="data folder (default: env BIKEABILITY_DATA_DIR or <repo>/Data)")
     parser.add_argument("--osm-pbf", dest="osm_pbf_file", help="file name in Data/Map (default: newest *.osm.pbf)")
     parser.add_argument("--step", choices=list(STEPS), action="append", help="run only this step (repeatable)")
-    parser.add_argument("--recreate", action="store_true", help="drop the schema and all its data first")
+    parser.add_argument("--recreate", action="store_true",
+                        help="drop the bronze, silver, snapshots and gold schemas first (all their data)")
     args = vars(parser.parse_args(argv))
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(name)s - %(message)s")
     steps = args.pop("step") or list(STEPS)
     years = args.pop("year") or baac_years()
     if args.pop("recreate"):
-        print(json.dumps(schema.create_schema(WarehouseSettings.from_env(), recreate=True), indent=2))
+        print(json.dumps(bronze.create_schema(WarehouseSettings.from_env(), recreate=True), indent=2))
     for step in steps:
         for year in (years if step in YEARLY_STEPS else years[-1:]):
             summary = run_step(step, settings=Settings.from_env(**args, year=year))

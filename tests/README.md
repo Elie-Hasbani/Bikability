@@ -56,7 +56,7 @@ Expected: 7 passed.
 | `test_departures_from_bike_drops` | Vélo'v departures and % time full from consecutive polls |
 | `test_closed_station_left_out` | readings of a station neither renting nor returning are not counted |
 | `test_sources_end_to_end` | lanes staged, matched, checked; Vélo'v station days, matching, checks (synthetic files of `tests/data/`) |
-| `test_warehouse_end_to_end` | schema, dimensions, `fact_segment_velov` loaded twice without duplicates, `grandlyon_values` filled |
+| `test_warehouse_end_to_end` | bronze loads + `dbt build` (silver, snapshot, gold, dbt tests), run twice without duplicates, `grandlyon_values` filled |
 
 Without `TEST_DWH=1` the warehouse test is skipped: it must run, not be skipped.
 
@@ -68,7 +68,7 @@ docker compose exec airflow-scheduler airflow dags list | grep -E "bikeability_p
 docker compose exec airflow-scheduler airflow tasks list bikeability_pipeline | wc -l
 ```
 
-Expected: no import error, the 3 DAGs listed, 74 tasks.
+Expected: no import error, the 3 DAGs listed, 72 tasks (the last one is `dbt_build`).
 
 ## 3. Download the real data
 
@@ -110,7 +110,7 @@ Same order as the DAG. The warehouse steps write to `bikeability_test` (variable
 $RUN python -m bikeability.baac.pipeline                      # OSM reference (≈ 2 min the first time) + BAAC 2021-2025
 $RUN python -m bikeability.grandlyon.pipeline --step stage_lanes --step match_lanes --step quality_checks
 $RUN python -m bikeability.velov.pipeline --step station_days --step match_stations --step quality_checks
-$RUN python -m bikeability.warehouse.load --recreate
+$RUN python -m bikeability.warehouse.load --recreate          # bronze loads, then dbt build (silver, gold, 80 tests)
 ```
 
 Report the summary printed by each step, and:
