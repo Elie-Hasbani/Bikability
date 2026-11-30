@@ -48,6 +48,27 @@ def find_raw_file(raw_dir: Path, table: str, year: int) -> Path:
     raise FileNotFoundError(f"No BAAC '{table}' file for {year} in {raw_dir} (expected one of: {expected})")
 
 
+class MissingBaacFilesError(FileNotFoundError):
+    """Raised when one of the 4 csv files of a year is missing."""
+
+
+def check_files(settings: Settings) -> dict:
+    """Step 0 - the 4 csv files of the year must be in Data/BAAC, otherwise the year fails."""
+    found, missing = {}, {}
+    for table in TABLES:
+        try:
+            found[table] = find_raw_file(settings.baac_raw_dir, table, settings.year).name
+        except FileNotFoundError:
+            missing[table] = " or ".join(p.format(year=settings.year) for p in FILE_PATTERNS[table])
+    if missing:
+        raise MissingBaacFilesError(
+            f"BAAC {settings.year}: {len(missing)} of the 4 files missing in {settings.baac_raw_dir}: "
+            + "; ".join(f"{table} ({names})" for table, names in missing.items())
+            + " - download them from data.gouv.fr (see Readme.md)")
+    log.info("BAAC %s: the 4 files are present: %s", settings.year, found)
+    return {"year": settings.year, "files": found}
+
+
 def read_raw_csv(path: Path) -> pd.DataFrame:
     """Read a BAAC csv as text, with clean column names and stripped values."""
     raw = path.read_bytes()

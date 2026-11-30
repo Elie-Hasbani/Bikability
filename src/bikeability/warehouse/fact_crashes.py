@@ -17,6 +17,10 @@ Grain: one segment x one day x one infrastructure. Measures: crash_count,
 crash_severe_count (a cyclist killed or hospitalised), crash_rate_per_km
 (crash_count / segment length; not additive).
 
+A crash whose street is not in dim_segment (it happened off the cycling network: a
+motorway, a street with bicycle=no; or OSM has no name for it) cannot be attached to a
+segment: it is reported in the summary and the log, not loaded.
+
 Idempotent: the crash measures of the year are reset, then re-inserted; rows left
 without any measure are deleted. Other measures of the table are never touched.
 """
@@ -130,10 +134,13 @@ def load(settings: Settings, dwh: WarehouseSettings) -> dict:
 
     with connect(dwh) as conn, conn.cursor() as cur:
         crashes = assign_segments(crashes, read_named_segments(cur))
-        no_street = crashes.loc[crashes["segment_key"].isna(), ["num_acc", "road_name"]]
-        if not no_street.empty:
-            raise CrashLoadError(f"{len(no_street)} crash(es) whose street is not in dim_segment: "
-                                 f"{no_street.head(5).to_dict('records')} - load dim_segment first")
+        # A crash whose street is not in dim_segment happened off the cycling network (motorway,
+        # street with bicycle=no...) or its road name only comes from BAAC: reported, not loaded.
+        off_network = crashes.loc[crashes["segment_key"].isna(), ["num_acc", "road_name"]]
+        if not off_network.empty:
+            log.warning("%s crash(es) not loaded, street not in dim_segment: %s", len(off_network),
+                        off_network.to_dict("records"))
+        crashes = crashes[crashes["segment_key"].notna()]
         far = crashes[crashes["distance_m"] > MAX_EXPECTED_DISTANCE_M]
         if not far.empty:
             log.warning("%s crash(es) more than %s m from their street: %s", len(far), MAX_EXPECTED_DISTANCE_M,
@@ -187,7 +194,9 @@ def load(settings: Settings, dwh: WarehouseSettings) -> dict:
         if total != len(crashes):
             raise CrashLoadError(f"{total} crashes in the fact table for {settings.year}, {len(crashes)} expected")
 
-    summary = {"year": settings.year, "crashes_in_json": len(crashes), "crashes_loaded": int(total),
+    summary = {"year": settings.year, "crashes_in_json": len(crashes) + len(off_network),
+               "crashes_loaded": int(total),
+               "crashes_not_loaded_off_network": off_network.to_dict("records"),
                "severe_crashes": int(severe), "fact_rows": rows, "segments_with_crashes": segments,
                "streets_with_crashes": int(crashes["road_name"].map(normalise).nunique()),
                "median_distance_to_segment_m": float(crashes["distance_m"].median()),

@@ -1,13 +1,16 @@
 """Connection to the PostgreSQL warehouse.
 
-Environment variables (from the project's .env file or the container environment):
+In Airflow the settings come from the Airflow Connection ``bikeability_dwh``
+(type Postgres; Schema = database name; Extra ``{"dwh_schema": "gold"}``), see
+:meth:`WarehouseSettings.from_airflow_connection`. On the command line they come from
+environment variables (the project's .env file or the shell):
 
-DWH_HOST      default localhost (from the Airflow containers: host.docker.internal)
-DWH_PORT      default 5434 (port of the course OLAP container db_olap)
-DWH_DB        default bikeability (created on first use)
-DWH_SCHEMA    default gold
-DWH_USER      required
-DWH_PASSWORD  required
+DWH_HOST      default localhost
+DWH_PORT      default WAREHOUSE_PORT (port of the project's warehouse container), else 5434
+DWH_DB        default WAREHOUSE_DB, else bikeability (created on first use)
+DWH_SCHEMA    default WAREHOUSE_SCHEMA, else gold
+DWH_USER      default WAREHOUSE_USER (required)
+DWH_PASSWORD  default WAREHOUSE_PASSWORD (required)
 DWH_ADMIN_DB  default postgres (database used to create DWH_DB)
 """
 
@@ -43,23 +46,43 @@ class WarehouseSettings:
     admin_db: str
 
     @classmethod
-    def from_env(cls) -> WarehouseSettings:
-        missing = [name for name in ("DWH_USER", "DWH_PASSWORD") if not os.environ.get(name)]
-        if missing:
-            raise RuntimeError(f"warehouse credentials missing: set {missing} (see .env.example)")
+    def from_values(cls, *, host: str | None, port: int | str | None, dbname: str | None, schema: str | None,
+                    user: str | None, password: str | None, source: str) -> WarehouseSettings:
+        """Settings with defaults for the empty values; `source` names where they come from (errors)."""
+        if not user or not password:
+            raise RuntimeError(f"warehouse login or password missing in {source}")
         settings = cls(
-            host=os.environ.get("DWH_HOST") or "localhost",
-            port=int(os.environ.get("DWH_PORT") or 5434),
-            dbname=os.environ.get("DWH_DB") or "bikeability",
-            schema=os.environ.get("DWH_SCHEMA") or "gold",
-            user=os.environ["DWH_USER"],
-            password=os.environ["DWH_PASSWORD"],
+            host=host or "localhost",
+            port=int(port or 5434),
+            dbname=dbname or "bikeability",
+            schema=schema or "gold",
+            user=user,
+            password=password,
             admin_db=os.environ.get("DWH_ADMIN_DB") or "postgres",
         )
         for name in (settings.dbname, settings.schema):
             if not _IDENTIFIER.match(name):
                 raise ValueError(f"invalid database / schema name: {name!r}")
         return settings
+
+    @classmethod
+    def from_env(cls) -> WarehouseSettings:
+        """Settings from the DWH_* environment variables, else the WAREHOUSE_* variables of the
+        project's docker compose stack (its warehouse published on localhost:WAREHOUSE_PORT)."""
+        env = os.environ.get
+        return cls.from_values(
+            host=env("DWH_HOST"), port=env("DWH_PORT") or env("WAREHOUSE_PORT"),
+            dbname=env("DWH_DB") or env("WAREHOUSE_DB"), schema=env("DWH_SCHEMA") or env("WAREHOUSE_SCHEMA"),
+            user=env("DWH_USER") or env("WAREHOUSE_USER"), password=env("DWH_PASSWORD") or env("WAREHOUSE_PASSWORD"),
+            source="the DWH_* / WAREHOUSE_* environment variables (see .env.example)")
+
+    @classmethod
+    def from_airflow_connection(cls, conn) -> WarehouseSettings:
+        """Settings from an Airflow Connection (host, port, schema = database, login, password,
+        extra {"dwh_schema": ...})."""
+        return cls.from_values(
+            host=conn.host, port=conn.port, dbname=conn.schema, schema=conn.extra_dejson.get("dwh_schema"),
+            user=conn.login, password=conn.password, source=f"the Airflow connection '{conn.conn_id}'")
 
     def describe(self) -> str:
         return f"postgresql://{self.user}@{self.host}:{self.port}/{self.dbname} (schema {self.schema})"

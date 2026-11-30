@@ -1,7 +1,7 @@
 """dim_date - one row per day, with French calendar attributes and public holidays.
 
 Range: 1 January of DATE_DIM_START_YEAR (default 2019, first BAAC vintage supported)
-to 31 December of the latest of the current year and the BAAC year processed.
+to 31 December of the latest of the current year and BAAC_LAST_YEAR.
 Re-running upserts the same rows (idempotent).
 """
 
@@ -13,7 +13,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from bikeability.config import Settings
+from bikeability.config import Settings, baac_years
 from bikeability.warehouse.db import WarehouseSettings, connect, copy_dataframe
 
 log = logging.getLogger(__name__)
@@ -80,7 +80,7 @@ def build_dim_date(start: date, end: date) -> pd.DataFrame:
 
 def date_range_for(settings: Settings) -> tuple[date, date]:
     start_year = int(os.environ.get("DATE_DIM_START_YEAR") or 2019)
-    end_year = max(date.today().year, settings.year)
+    end_year = max(date.today().year, settings.year, baac_years()[-1])
     return date(start_year, 1, 1), date(end_year, 12, 31)
 
 

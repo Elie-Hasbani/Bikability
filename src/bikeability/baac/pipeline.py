@@ -1,10 +1,14 @@
 """Run the BAAC pipeline, step by step (Airflow) or end to end (command line).
 
+Every year from BAAC_FIRST_YEAR to BAAC_LAST_YEAR (2021-2025) is processed. A year
+whose 4 csv files are not all in Data/BAAC fails at its first step (check_files);
+the other years still run, and the command ends with an error.
+
 Command line, from the repository root::
 
-    PYTHONPATH=src python -m bikeability.baac.pipeline                 # every step, year from BAAC_YEAR (2025)
-    PYTHONPATH=src python -m bikeability.baac.pipeline --year 2024
-    PYTHONPATH=src python -m bikeability.baac.pipeline --step match_osm_streets
+    PYTHONPATH=src python -m bikeability.baac.pipeline                     # every year 2021-2025
+    PYTHONPATH=src python -m bikeability.baac.pipeline --year 2024         # one year (repeatable)
+    PYTHONPATH=src python -m bikeability.baac.pipeline --year 2024 --step match_osm_streets
     PYTHONPATH=src python -m bikeability.baac.pipeline --list
 """
 
@@ -19,13 +23,17 @@ from typing import Any, Callable, Mapping
 
 from bikeability import osm_reference
 from bikeability.baac import export, infra_code, ingest, quality, street_matching, transform
-from bikeability.config import Settings
+from bikeability.config import Settings, baac_years
 
 log = logging.getLogger(__name__)
 
-# Order matters: each step reads the files written by the previous ones.
-STEPS: dict[str, Callable[[Settings], dict]] = {
+# Shared by every year (run once).
+GLOBAL_STEPS: dict[str, Callable[[Settings], dict]] = {
     "build_osm_reference": osm_reference.build_reference,
+}
+# Run for each year, in this order: each step reads the files written by the previous ones.
+YEAR_STEPS: dict[str, Callable[[Settings], dict]] = {
+    "check_files": ingest.check_files,
     "ingest_csv": ingest.run,
     "filter_grand_lyon": transform.filter_grand_lyon,
     "filter_bikes": transform.filter_bikes,
@@ -35,6 +43,7 @@ STEPS: dict[str, Callable[[Settings], dict]] = {
     "quality_checks": quality.run,
     "export_json": export.run,
 }
+STEPS = {**GLOBAL_STEPS, **YEAR_STEPS}
 
 
 def _jsonable(value: Any) -> Any:
@@ -43,7 +52,8 @@ def _jsonable(value: Any) -> Any:
 
 
 def run_step(step: str, params: Mapping[str, Any] | None = None, settings: Settings | None = None) -> dict:
-    """Run one step. `params` are Airflow DAG params (they override env variables)."""
+    """Run one step. `params` are Airflow DAG params (they override env variables),
+    including "year" for the yearly steps."""
     if step not in STEPS:
         raise KeyError(f"unknown step '{step}', expected one of {list(STEPS)}")
     settings = settings or Settings.from_params(params)
@@ -54,13 +64,10 @@ def run_step(step: str, params: Mapping[str, Any] | None = None, settings: Setti
     return _jsonable(summary)
 
 
-def run_all(settings: Settings) -> dict:
-    return {step: run_step(step, settings=settings) for step in STEPS}
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="BAAC cyclist-crash pipeline (Grand Lyon)")
-    parser.add_argument("--year", type=int, help="BAAC vintage (default: env BAAC_YEAR or 2025)")
+    parser.add_argument("--year", type=int, action="append",
+                        help="BAAC vintage (repeatable; default: every year BAAC_FIRST_YEAR-BAAC_LAST_YEAR)")
     parser.add_argument("--data-dir", help="data folder (default: env BIKEABILITY_DATA_DIR or <repo>/Data)")
     parser.add_argument("--osm-pbf", dest="osm_pbf_file", help="file name in Data/Map (default: newest *.osm.pbf)")
     parser.add_argument("--step", choices=list(STEPS), action="append", help="run only this step (repeatable)")
@@ -78,10 +85,25 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(STEPS))
         return 0
     steps = args.pop("step") or list(STEPS)
-    settings = Settings.from_env(**args)
-    for step in steps:
-        summary = run_step(step, settings=settings)
+    years = args.pop("year") or baac_years()
+
+    for step in (s for s in steps if s in GLOBAL_STEPS):
+        summary = run_step(step, settings=Settings.from_env(**args, year=years[0]))
         print(f"\n== {step}\n{json.dumps(summary, indent=2, ensure_ascii=False)}")
+    failed: dict[int, str] = {}
+    for year in years:
+        settings = Settings.from_env(**args, year=year)
+        try:
+            for step in (s for s in steps if s in YEAR_STEPS):
+                summary = run_step(step, settings=settings)
+                print(f"\n== {year} {step}\n{json.dumps(summary, indent=2, ensure_ascii=False)}")
+        except Exception as error:  # the other years still run
+            log.error("BAAC %s failed: %s", year, error)
+            failed[year] = f"{type(error).__name__}: {error}"
+    if failed:
+        print("\nFAILED years:\n" + "\n".join(f"  {year}: {message}" for year, message in failed.items()))
+        return 1
+    print(f"\nAll years processed: {years}")
     return 0
 
 

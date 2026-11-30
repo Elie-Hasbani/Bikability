@@ -1,0 +1,130 @@
+{
+  "year": 2022,
+  "checked_at": "2026-11-30T14:08:14+00:00",
+  "status": "passed",
+  "errors": 0,
+  "warnings": 0,
+  "checks": [
+    {
+      "name": "caract_num_acc_unique",
+      "description": "Num_Acc is unique in the caract file of the year",
+      "severity": "error",
+      "passed": true,
+      "value": 0,
+      "expected": "0 duplicate"
+    },
+    {
+      "name": "output_key_unique",
+      "description": "(num_acc, id_vehicule, id_usager) is unique in the output",
+      "severity": "error",
+      "passed": true,
+      "value": 0,
+      "expected": "0 duplicate"
+    },
+    {
+      "name": "usagers_vehicle_exists",
+      "description": "every id_vehicule of usagers exists in vehicules (output crashes)",
+      "severity": "error",
+      "passed": true,
+      "value": 0,
+      "expected": "0 orphan user"
+    },
+    {
+      "name": "crash_exists_in_caract",
+      "description": "every output row refers to a crash of caract",
+      "severity": "error",
+      "passed": true,
+      "value": 0,
+      "expected": "0 row"
+    },
+    {
+      "name": "coordinates_inside_grand_lyon",
+      "description": "every crash has lat/long inside the Métropole de Lyon",
+      "severity": "error",
+      "passed": true,
+      "value": 0,
+      "expected": "0 crash outside"
+    },
+    {
+      "name": "rhone_crashes_without_coordinates",
+      "description": "crashes of dep 69 dropped for missing coordinates (see 'rejects')",
+      "severity": "warning",
+      "passed": true,
+      "value": 0,
+      "expected": "0 crash"
+    },
+    {
+      "name": "rows_are_bikes",
+      "description": "every row is a bicycle or an e-bike (catv 1 / 80)",
+      "severity": "error",
+      "passed": true,
+      "value": 0,
+      "expected": "0 row"
+    },
+    {
+      "name": "grav_domain",
+      "description": "grav is one of 1, 2, 3, 4",
+      "severity": "error",
+      "passed": true,
+      "value": 0,
+      "expected": "0 row"
+    },
+    {
+      "name": "birth_year_range",
+      "description": "an_nais between 1900 and 2022",
+      "severity": "warning",
+      "passed": true,
+      "value": 0,
+      "expected": "0 row"
+    },
+    {
+      "name": "crashes_in_dep_69",
+      "description": "crashes located in the Métropole are declared in dep 69",
+      "severity": "warning",
+      "passed": true,
+      "value": 0,
+      "expected": "0 crash"
+    },
+    {
+      "name": "osm_match_rate",
+      "description": "share of crashes attached to an OSM street",
+      "severity": "error",
+      "passed": true,
+      "value": 0.9957,
+      "expected": ">= 0.9"
+    },
+    {
+      "name": "osm_name_agreement",
+      "description": "matched crashes whose OSM street name agrees with the BAAC address",
+      "severity": "warning",
+      "passed": true,
+      "value": 0.9739,
+      "expected": ">= 0.8"
+    },
+    {
+      "name": "road_name_not_null",
+      "description": "every crash has a road name (key of the output JSON)",
+      "severity": "error",
+      "passed": true,
+      "value": 0,
+      "expected": "0 crash"
+    },
+    {
+      "name": "road_name_from_osm",
+      "description": "crashes whose road name comes from the .osm.pbf (else from BAAC)",
+      "severity": "warning",
+      "passed": true,
+      "value": 0.9957,
+      "expected": ">= 0.95"
+    },
+    {
+      "name": "infra_code_coverage",
+      "description": "rows with a known infra_code",
+      "severity": "warning",
+      "passed": true,
+      "value": 1.0,
+      "expected": ">= 0.8"
+    }
+  ],
+  "rejects": []
+}

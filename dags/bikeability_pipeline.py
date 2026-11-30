@@ -5,21 +5,24 @@ One DAG for the whole project (Airflow 3). Implemented so far:
 
 * **build_osm_reference** - Métropole de Lyon boundary + bike-relevant streets read from
   the regional `.osm.pbf` (the street-name reference, never modified), cached in `Data/staging/osm/`.
-* **baac** - BAAC crash files → cyclist crashes of the Grand Lyon, matched to OSM streets,
-  with an `infra_code`, checked, exported to `Data/output/baac/bike_crashes_grand_lyon_<year>.json`
-  (crashes grouped by OSM road name).
-* **warehouse** - gold star schema in PostgreSQL (`DWH_*` variables): `dim_date`,
-  `dim_infrastructure`, `dim_segment` (SCD 2) and the crash measures of `fact_segment_bikeability`.
+* **baac_<year>** - one task group per BAAC year, 2021 to 2025 (`BAAC_FIRST_YEAR` /
+  `BAAC_LAST_YEAR`): `check_files` fails if one of the 4 csv files of the year is missing in
+  `Data/BAAC`; then cyclist crashes of the Grand Lyon, matched to OSM streets, with an
+  `infra_code`, checked, exported to `Data/output/baac/bike_crashes_grand_lyon_<year>.json`
+  (crashes grouped by OSM road name) and loaded into the warehouse (`load_fact_crashes`).
+* **warehouse** - gold star schema in PostgreSQL (Airflow connection `bikeability_dwh`): `dim_date`,
+  `dim_infrastructure`, `dim_segment` (SCD 2).
 
+A year that fails does not stop the other years; the run then ends failed.
 Every other task is a placeholder (`EmptyOperator`) for the parts not built yet
 (other sources, Vélo'v facts, Postgres bronze loads, dbt models and tests).
 
-**Parameters** (Trigger DAG ▸ form): `year` is the BAAC vintage (file version) to process.
-Re-running a year overwrites its files: no duplicates.
+Re-running overwrites the files and the crash measures of each year: no duplicates.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from datetime import timedelta
@@ -30,12 +33,18 @@ from airflow.providers.standard.operators.empty import EmptyOperator
 from airflow.providers.standard.operators.python import PythonOperator
 from airflow.sdk import DAG, Param, TaskGroup
 
-# Pipeline code: <repo>/src (mounted at /opt/airflow/src in Docker, which is also on PYTHONPATH).
+log = logging.getLogger(__name__)
+
+# Pipeline code: <repo>/src next to this dags folder, or the folder named by PYTHONPATH in Docker.
 SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 if SRC_DIR.is_dir() and str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
+from bikeability.config import baac_years  # noqa: E402  (after the sys.path set-up)
+
+YEARS = baac_years()  # 2021 ... 2025 unless BAAC_FIRST_YEAR / BAAC_LAST_YEAR say otherwise
 BAAC_STEPS = (
+    "check_files",
     "ingest_csv",
     "filter_grand_lyon",
     "filter_bikes",
@@ -50,21 +59,41 @@ BAAC_STEPS = (
 WAREHOUSE_DIMENSIONS = ("load_dim_date", "load_dim_infrastructure", "load_dim_segment")
 
 
-def run_pipeline_step(step: str, runner: str = "baac", **context) -> dict:
+def warehouse_settings():
+    """Warehouse connection: the Airflow Connection DWH_CONN_ID (default "bikeability_dwh")
+    when it exists, else the DWH_* environment variables (None)."""
+    from airflow.exceptions import AirflowNotFoundException
+    from airflow.sdk import Connection
+    from bikeability.warehouse.db import WarehouseSettings
+
+    conn_id = os.environ.get("DWH_CONN_ID", "bikeability_dwh")
+    try:
+        return WarehouseSettings.from_airflow_connection(Connection.get(conn_id))
+    except AirflowNotFoundException:
+        log.info("No Airflow connection '%s': using the DWH_* environment variables", conn_id)
+        return None
+
+
+def run_pipeline_step(step: str, runner: str = "baac", year: int | None = None, **context) -> dict:
     """Run one step of bikeability.baac.pipeline (runner "baac") or of
-    bikeability.warehouse.load (runner "warehouse") with the params of this DAG run."""
+    bikeability.warehouse.load (runner "warehouse") with the params of this DAG run,
+    for `year` (yearly steps) or the default year (steps shared by every year)."""
+    params = dict(context["params"])
+    if year is not None:
+        params["year"] = year
     # Imported here so that parsing the DAG file stays fast (geopandas is only needed at run time).
     if runner == "warehouse":
         from bikeability.warehouse.load import run_step
-    else:
-        from bikeability.baac.pipeline import run_step
 
-    return run_step(step, context["params"])
+        return run_step(step, params, dwh=warehouse_settings())
+    from bikeability.baac.pipeline import run_step
+
+    return run_step(step, params)
 
 
-def python_step(step: str, runner: str = "baac", **kwargs) -> PythonOperator:
+def python_step(step: str, runner: str = "baac", year: int | None = None, **kwargs) -> PythonOperator:
     return PythonOperator(task_id=step, python_callable=run_pipeline_step,
-                          op_kwargs={"step": step, "runner": runner}, **kwargs)
+                          op_kwargs={"step": step, "runner": runner, "year": year}, **kwargs)
 
 
 def placeholder(task_id: str, what: str) -> EmptyOperator:
@@ -79,11 +108,10 @@ with DAG(
     schedule="@monthly",
     start_date=pendulum.datetime(2026, 11, 1, tz="Europe/Paris"),
     catchup=False,
-    max_active_runs=1,  # runs of the same year write the same files
+    max_active_runs=1,  # two runs would write the same files
+    max_active_tasks=8,
     default_args={"owner": "bikeability", "retries": 1, "retry_delay": timedelta(minutes=1)},
     params={
-        "year": Param(int(os.environ.get("BAAC_YEAR", "2025")), type="integer", minimum=2019,
-                      title="BAAC year", description="Vintage of the BAAC csv files to process (file version)."),
         "osm_pbf_file": Param(os.environ.get("OSM_PBF_FILE", ""), type="string", title="OSM extract",
                               description="File name in Data/Map. Empty = most recent *.osm.pbf."),
         "intersection_radius_m": Param(15, type="number", minimum=1, maximum=100,
@@ -122,23 +150,28 @@ with DAG(
     # ------------------------------------------------------------------ OSM street reference (real)
     build_osm_reference = python_step("build_osm_reference")
 
-    # ------------------------------------------------------------------ BAAC (real)
-    with TaskGroup("baac", tooltip="BAAC csv -> cyclist crashes of the Grand Lyon matched to OSM streets"):
-        baac_tasks = [python_step(step, retries=0) if step == "quality_checks" else python_step(step)
-                      for step in BAAC_STEPS]
-        for upstream, downstream in zip(baac_tasks, baac_tasks[1:]):
-            upstream >> downstream
-    ingest_csv, filter_grand_lyon, export_json = baac_tasks[0], baac_tasks[1], baac_tasks[-1]
-
     # ------------------------------------------------------------------ gold star schema in Postgres (real)
-    with TaskGroup("warehouse", tooltip="Gold star schema (PostgreSQL): dimensions, then crash facts"):
+    with TaskGroup("warehouse", tooltip="Gold star schema (PostgreSQL): schema and dimensions"):
         create_schema = python_step("create_schema", runner="warehouse")
         dimensions = [python_step(step, runner="warehouse") for step in WAREHOUSE_DIMENSIONS]
         load_dim_segment = dimensions[-1]
-        load_fact_crashes = python_step("load_fact_crashes", runner="warehouse")
         load_fact_velov = placeholder("load_fact_velov", "Vélo'v measures per segment and day -> fact_segment_velov")
-        create_schema >> dimensions >> load_fact_crashes
+        create_schema >> dimensions
         [dimensions[0], load_dim_segment] >> load_fact_velov  # dim_date + dim_segment (no infrastructure)
+
+    # ------------------------------------------------------------------ BAAC, one group per year (real)
+    load_fact_crashes = []
+    for year in YEARS:
+        with TaskGroup(f"baac_{year}", tooltip=f"BAAC {year}: csv -> cyclist crashes -> JSON -> warehouse"):
+            tasks = [python_step(step, year=year) for step in BAAC_STEPS]
+            tasks.append(python_step("load_fact_crashes", runner="warehouse", year=year))
+            for upstream, downstream in zip(tasks, tasks[1:]):
+                upstream >> downstream
+        check_files, filter_grand_lyon, load_year = tasks[0], tasks[BAAC_STEPS.index("filter_grand_lyon")], tasks[-1]
+        download_baac >> check_files
+        build_osm_reference >> filter_grand_lyon
+        dimensions >> load_year
+        load_fact_crashes.append(load_year)
 
     # ------------------------------------------------------------------ Postgres bronze (mocks)
     with TaskGroup("bronze", tooltip="Load each source into the Postgres bronze schema (Python)"):
@@ -160,12 +193,10 @@ with DAG(
     # ------------------------------------------------------------------ dependencies
     start >> [download_osm, download_baac, ingest_grandlyon, export_velov, ingest_criter, ingest_terrain,
               create_schema]
-    download_osm >> build_osm_reference >> [filter_grand_lyon, load_dim_segment]
-    download_baac >> ingest_csv
-    export_json >> load_fact_crashes
+    download_osm >> build_osm_reference >> load_dim_segment
     ingest_grandlyon >> load_grandlyon
     export_velov >> load_velov
     check_velov >> load_fact_velov
     ingest_criter >> load_criter
     ingest_terrain >> load_terrain
-    [load_fact_crashes, load_fact_velov, load_grandlyon, load_criter, load_terrain] >> dbt_silver
+    [*load_fact_crashes, load_fact_velov, load_grandlyon, load_criter, load_terrain] >> dbt_silver

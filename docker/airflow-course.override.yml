@@ -1,0 +1,41 @@
+# Adds the bikeability project to the course Airflow stack (~/5IF/dataengtp/02_airflow),
+# without editing its docker-compose.yml. Enabled by two lines of that stack's .env:
+#
+#   BIKEABILITY_HOME=/home/<you>/5IF/Bikability
+#   COMPOSE_FILE=docker-compose.yml:/home/<you>/5IF/Bikability/docker/airflow-course.override.yml
+#
+# then `docker compose up -d` in the course folder (see Readme.md, "Run with the course Airflow").
+#
+# What it adds to the Airflow containers:
+#   <repo>/dags -> /opt/airflow/dags/bikeability    the DAG, found by the dag-processor
+#   <repo>/src  -> /opt/airflow/bikeability/src     the pipeline code (on PYTHONPATH)
+#   <repo>/Data -> /opt/airflow/bikeability/Data    BAAC files, OSM extract, staging, outputs
+#   the geo libraries, installed when the worker starts (the course image does not have them)
+# The warehouse connection is the Airflow Connection "bikeability_dwh" (created in the UI or CLI).
+
+x-bikeability-files: &bikeability-files
+  volumes:
+    - ${BIKEABILITY_HOME:?set BIKEABILITY_HOME in the .env of the Airflow stack}/dags:/opt/airflow/dags/bikeability
+    - ${BIKEABILITY_HOME}/src:/opt/airflow/bikeability/src
+    - ${BIKEABILITY_HOME}/Data:/opt/airflow/bikeability/Data
+  environment:
+    PYTHONPATH: /opt/airflow/bikeability/src
+    BAAC_YEAR: ${BAAC_YEAR:-2025}
+    DWH_CONN_ID: bikeability_dwh
+
+services:
+  airflow-apiserver: *bikeability-files
+  airflow-scheduler: *bikeability-files
+  airflow-dag-processor: *bikeability-files
+  airflow-triggerer: *bikeability-files
+  airflow-worker:
+    <<: *bikeability-files
+    environment:
+      PYTHONPATH: /opt/airflow/bikeability/src
+      BAAC_YEAR: ${BAAC_YEAR:-2025}
+      DWH_CONN_ID: bikeability_dwh
+      # Course libraries + the pipeline's own (same versions as requirements.txt; pandas,
+      # numpy, pyarrow, shapely and psycopg2 are already in the course image).
+      _PIP_ADDITIONAL_REQUIREMENTS: >-
+        ${_PIP_ADDITIONAL_REQUIREMENTS:-}
+        geopandas==1.0.1 pyogrio==0.13.0 pyproj==3.7.2 rapidfuzz==3.14.6

@@ -1,0 +1,13 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "Bikeability warehouse",
+      "Group": "Bikeability",
+      "Host": "warehouse",
+      "Port": 5432,
+      "MaintenanceDB": "bikeability",
+      "Username": "bikeability",
+      "SSLMode": "prefer"
+    }
+  }
+}

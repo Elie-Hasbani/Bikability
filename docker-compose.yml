@@ -1,45 +1,57 @@
-# Bikeability - Apache Airflow 3.1 (LocalExecutor) + PostgreSQL 16, for local development.
-# Derived from the official Airflow docker-compose used in the course, without Celery/Redis.
+# Bikeability - the whole project in one stack, for local development:
+#   airflow-*   Apache Airflow 3.1 (LocalExecutor) running the bikeability_pipeline DAG
+#   airflow-db  PostgreSQL 16, Airflow metadata (internal, no host port)
+#   warehouse   PostgreSQL 16, the OLAP warehouse (database bikeability, schema gold)
+#   pgadmin     web UI to browse the warehouse
 #
-#   cp .env.example .env            # then edit it (AIRFLOW_UID, JWT secret)
+#   cp .env.example .env            # then edit it (AIRFLOW_UID, secrets)
 #   mkdir -p logs config plugins
 #   docker compose build
 #   docker compose up airflow-init
-#   docker compose up -d            # UI: http://localhost:8080
+#   docker compose up -d
 #
-# The repository folders are mounted in the containers:
+# Host ports (.env): Airflow UI ${AIRFLOW_PORT:-8088}, warehouse ${WAREHOUSE_PORT:-5440}, pgAdmin ${PGADMIN_PORT:-5070}.
+# The repository folders are mounted in the Airflow containers:
 #   ./dags -> /opt/airflow/dags   ./src -> /opt/airflow/src (on PYTHONPATH)   ./Data -> /opt/airflow/data
+
+name: bikeability
 
 x-airflow-common:
   &airflow-common
-  build: .
+  # Built once by the airflow-init service (`docker compose build`), shared by every Airflow service.
   image: bikeability-airflow:3.1.0
+  pull_policy: never
   environment:
     &airflow-common-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    # At most 8 tasks at a time (laptop), and enough metadata-database connections for them:
+    # with the defaults (pool 5 + overflow 10), the API server ran out of connections when a
+    # run started on a cold stack and the tasks were marked failed.
+    AIRFLOW__CORE__PARALLELISM: '8'
+    AIRFLOW__DATABASE__SQL_ALCHEMY_POOL_SIZE: '10'
+    AIRFLOW__DATABASE__SQL_ALCHEMY_MAX_OVERFLOW: '20'
     AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
-    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres/${POSTGRES_DB}
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:-airflow}@airflow-db/airflow
     AIRFLOW__CORE__FERNET_KEY: ''
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
     AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
     AIRFLOW__CORE__EXECUTION_API_SERVER_URL: 'http://airflow-apiserver:8080/execution/'
-    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_API_AUTH_JWT_SECRET}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_API_AUTH_JWT_SECRET:?set AIRFLOW_API_AUTH_JWT_SECRET in .env}
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: 'true'
     AIRFLOW_CONFIG: '/opt/airflow/config/airflow.cfg'
     # Bikeability pipelines (see src/bikeability/config.py)
     PYTHONPATH: /opt/airflow/src
     BIKEABILITY_DATA_DIR: /opt/airflow/data
-    BAAC_YEAR: ${BAAC_YEAR:-2025}
+    BAAC_FIRST_YEAR: ${BAAC_FIRST_YEAR:-2021}
+    BAAC_LAST_YEAR: ${BAAC_LAST_YEAR:-2025}
     OSM_PBF_FILE: ${OSM_PBF_FILE:-}
-    # Gold warehouse = PostgreSQL of the course OLAP stack (db_olap), reached through the host
-    DWH_HOST: ${DWH_DOCKER_HOST:-host.docker.internal}
-    DWH_PORT: ${DWH_PORT:-5434}
-    DWH_DB: ${DWH_DB:-bikeability}
-    DWH_SCHEMA: ${DWH_SCHEMA:-gold}
-    DWH_USER: ${DWH_USER:-}
-    DWH_PASSWORD: ${DWH_PASSWORD:-}
-  extra_hosts:
-    - "host.docker.internal:host-gateway"
+    # Airflow Connection "bikeability_dwh" to the warehouse service (read by the warehouse tasks)
+    DWH_CONN_ID: bikeability_dwh
+    AIRFLOW_CONN_BIKEABILITY_DWH: >-
+      {"conn_type": "postgres", "host": "warehouse", "port": 5432,
+      "schema": "${WAREHOUSE_DB:-bikeability}", "login": "${WAREHOUSE_USER:-bikeability}",
+      "password": "${WAREHOUSE_PASSWORD:?set WAREHOUSE_PASSWORD in .env}",
+      "extra": {"dwh_schema": "${WAREHOUSE_SCHEMA:-gold}"}}
   volumes:
     - ./dags:/opt/airflow/dags
     - ./src:/opt/airflow/src
@@ -50,32 +62,64 @@ x-airflow-common:
   user: "${AIRFLOW_UID:-50000}:0"
   depends_on:
     &airflow-common-depends-on
-    postgres:
+    airflow-db:
+      condition: service_healthy
+    warehouse:
       condition: service_healthy
 
 services:
-  postgres:
+  airflow-db:
     image: postgres:16
+    command: postgres -c max_connections=300
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD:-airflow}
+      POSTGRES_DB: airflow
     volumes:
-      - postgres-db-volume:/var/lib/postgresql/data
+      - airflow-db-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "${POSTGRES_USER}"]
+      test: ["CMD", "pg_isready", "-U", "airflow"]
       interval: 10s
       retries: 5
       start_period: 5s
+    restart: always
+
+  warehouse:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${WAREHOUSE_USER:-bikeability}
+      POSTGRES_PASSWORD: ${WAREHOUSE_PASSWORD:?set WAREHOUSE_PASSWORD in .env}
+      POSTGRES_DB: ${WAREHOUSE_DB:-bikeability}
+    ports:
+      - "${WAREHOUSE_PORT:-5440}:5432"
+    volumes:
+      - warehouse-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${WAREHOUSE_USER:-bikeability}", "-d", "${WAREHOUSE_DB:-bikeability}"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: always
+
+  pgadmin:
+    image: elestio/pgadmin:REL-9_18
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@admin.com}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:?set PGADMIN_DEFAULT_PASSWORD in .env}
+    ports:
+      - "${PGADMIN_PORT:-5070}:80"
+    volumes:
+      - ./docker/pgadmin/servers.json:/pgadmin4/servers.json:ro  # the warehouse, pre-registered
+    depends_on:
+      warehouse:
+        condition: service_healthy
     restart: always
 
   airflow-apiserver:
     <<: *airflow-common
     command: api-server
     ports:
-      - "${AIRFLOW_PORT:-8080}:8080"
+      - "${AIRFLOW_PORT:-8088}:8080"
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/version"]
       interval: 30s
@@ -133,9 +177,11 @@ services:
       airflow-init:
         condition: service_completed_successfully
 
-  # One-shot: creates the metadata database, the admin user and the default config.
+  # One-shot: creates the Airflow metadata database, the admin user and the default config.
   airflow-init:
     <<: *airflow-common
+    build: .
+    pull_policy: missing
     entrypoint: /bin/bash
     command:
       - -c
@@ -143,7 +189,7 @@ services:
         mkdir -p /opt/airflow/{logs,dags,plugins,config}
         /entrypoint airflow version
         /entrypoint airflow config list > /dev/null
-        chown -R "${AIRFLOW_UID:-50000}:0" /opt/airflow/{logs,dags,plugins,config}
+        chown -R "${AIRFLOW_UID:-50000}:0" /opt/airflow/{logs,plugins,config}
     environment:
       <<: *airflow-common-env
       _AIRFLOW_DB_MIGRATE: 'true'
@@ -153,4 +199,5 @@ services:
     user: "0:0"
 
 volumes:
-  postgres-db-volume:
+  airflow-db-data:
+  warehouse-data:

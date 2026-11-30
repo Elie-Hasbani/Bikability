@@ -7,7 +7,9 @@ No path or credential is hard-coded anywhere else in the code base.
 Environment variables
 ---------------------
 BIKEABILITY_DATA_DIR  root of the data folder           (default: <repo>/Data)
-BAAC_YEAR             BAAC vintage to process            (default: 2025)
+BAAC_FIRST_YEAR       first BAAC vintage processed       (default: 2021)
+BAAC_LAST_YEAR        last BAAC vintage processed        (default: 2025)
+BAAC_YEAR             vintage of a single-year run       (default: BAAC_LAST_YEAR)
 OSM_PBF_FILE          .osm.pbf file name inside Data/Map (default: most recent *.osm.pbf)
 
 Data folder layout
@@ -15,7 +17,7 @@ Data folder layout
 Data/BAAC/       raw BAAC csv files (caract-YYYY.csv, lieux-YYYY.csv, vehicules-YYYY.csv, usagers-YYYY.csv)
 Data/Map/        regional OpenStreetMap extract (*.osm.pbf), never modified
 Data/staging/    intermediate files written by the pipelines (safe to delete)
-Data/output/     final files (csv, data-quality reports)
+Data/output/     final files (JSON, data-quality reports)
 """
 
 from __future__ import annotations
@@ -66,6 +68,14 @@ def _env(name: str, default: str) -> str:
     return value or default
 
 
+def baac_years() -> list[int]:
+    """BAAC vintages processed by the pipeline: BAAC_FIRST_YEAR to BAAC_LAST_YEAR (2021-2025)."""
+    first, last = int(_env("BAAC_FIRST_YEAR", "2021")), int(_env("BAAC_LAST_YEAR", "2025"))
+    if first > last:
+        raise ValueError(f"BAAC_FIRST_YEAR ({first}) is after BAAC_LAST_YEAR ({last})")
+    return list(range(first, last + 1))
+
+
 def _as_bool(value: Any) -> bool:
     if isinstance(value, str):
         return value.strip().lower() in {"1", "true", "yes", "y", "on"}
@@ -93,7 +103,7 @@ class Settings:
         """Settings from environment variables, then `overrides` (None values are ignored)."""
         values: dict[str, Any] = {
             "data_dir": _env("BIKEABILITY_DATA_DIR", str(PROJECT_ROOT / "Data")),
-            "year": _env("BAAC_YEAR", "2025"),
+            "year": _env("BAAC_YEAR", str(baac_years()[-1])),
             "osm_pbf_file": _env("OSM_PBF_FILE", ""),
         }
         values.update({key: value for key, value in overrides.items() if value is not None})

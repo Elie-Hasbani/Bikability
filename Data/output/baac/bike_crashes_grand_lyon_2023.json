@@ -1,0 +1,1273 @@
+{
+  "Accidents": {
+    "Allée des Savoies": [
+      {
+        "num_acc": "202300007503",
+        "infra_code": "LANE",
+        "date": "2023-09-19"
+      }
+    ],
+    "Avenue Albert Einstein": [
+      {
+        "num_acc": "202300020409",
+        "infra_code": "BUS_LANE",
+        "date": "2023-11-16"
+      }
+    ],
+    "Avenue Berthelot": [
+      {
+        "num_acc": "202300031325",
+        "infra_code": "TRACK",
+        "date": "2023-01-19"
+      },
+      {
+        "num_acc": "202300017563",
+        "infra_code": "BUS_LANE",
+        "date": "2023-04-24"
+      },
+      {
+        "num_acc": "202300035289",
+        "infra_code": "BUS_LANE",
+        "date": "2023-06-16"
+      },
+      {
+        "num_acc": "202300007482",
+        "infra_code": "TRACK",
+        "date": "2023-09-20"
+      }
+    ],
+    "Avenue Charles de Gaulle": [
+      {
+        "num_acc": "202300038493",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-09-03"
+      }
+    ],
+    "Avenue de Birmingham": [
+      {
+        "num_acc": "202300001566",
+        "infra_code": "TRACK",
+        "date": "2023-06-08"
+      }
+    ],
+    "Avenue de Grande-Bretagne": [
+      {
+        "num_acc": "202300031064",
+        "infra_code": "TRACK",
+        "date": "2023-10-08"
+      }
+    ],
+    "Avenue de la République": [
+      {
+        "num_acc": "202300016858",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-03-15"
+      }
+    ],
+    "Avenue de Poumeyrol": [
+      {
+        "num_acc": "202300001568",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-06-07"
+      }
+    ],
+    "Avenue Debourg": [
+      {
+        "num_acc": "202300048152",
+        "infra_code": "LANE",
+        "date": "2023-02-17"
+      }
+    ],
+    "Avenue des Frères Lumière": [
+      {
+        "num_acc": "202300052973",
+        "infra_code": "LANE",
+        "date": "2023-09-26"
+      }
+    ],
+    "Avenue du Carreau": [
+      {
+        "num_acc": "202300028255",
+        "infra_code": "LANE",
+        "date": "2023-03-05"
+      }
+    ],
+    "Avenue du Docteur Terver": [
+      {
+        "num_acc": "202300010476",
+        "infra_code": "CALM_STREET",
+        "date": "2023-11-22"
+      }
+    ],
+    "Avenue du Progrès": [
+      {
+        "num_acc": "202300014405",
+        "infra_code": "LANE",
+        "date": "2023-11-20"
+      }
+    ],
+    "Avenue Édouard Aynard": [
+      {
+        "num_acc": "202300033289",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-01-17"
+      }
+    ],
+    "Avenue Édouard Millaud": [
+      {
+        "num_acc": "202300051519",
+        "infra_code": "CALM_STREET",
+        "date": "2023-08-26"
+      }
+    ],
+    "Avenue Félix Faure": [
+      {
+        "num_acc": "202300006861",
+        "infra_code": "LANE",
+        "date": "2023-11-24"
+      },
+      {
+        "num_acc": "202300024992",
+        "infra_code": "LANE",
+        "date": "2023-12-18"
+      },
+      {
+        "num_acc": "202300016845",
+        "infra_code": "BUS_LANE",
+        "date": "2023-12-23"
+      }
+    ],
+    "Avenue Général Frère": [
+      {
+        "num_acc": "202300024609",
+        "infra_code": "LANE",
+        "date": "2023-11-14"
+      },
+      {
+        "num_acc": "202300052041",
+        "infra_code": "LANE",
+        "date": "2023-12-01"
+      }
+    ],
+    "Avenue Jacques Brel": [
+      {
+        "num_acc": "202300038580",
+        "infra_code": "TRACK",
+        "date": "2023-08-31"
+      }
+    ],
+    "Avenue Jean Cagne": [
+      {
+        "num_acc": "202300053672",
+        "infra_code": "LANE",
+        "date": "2023-07-14"
+      }
+    ],
+    "Avenue Jean Jaurès": [
+      {
+        "num_acc": "202300024030",
+        "infra_code": "BUS_LANE",
+        "date": "2023-01-25"
+      },
+      {
+        "num_acc": "202300015348",
+        "infra_code": "LANE",
+        "date": "2023-02-02"
+      },
+      {
+        "num_acc": "202300045884",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-02-19"
+      },
+      {
+        "num_acc": "202300022578",
+        "infra_code": "LANE",
+        "date": "2023-11-15"
+      }
+    ],
+    "Avenue Lacassagne": [
+      {
+        "num_acc": "202300043100",
+        "infra_code": "BUS_LANE",
+        "date": "2023-07-21"
+      },
+      {
+        "num_acc": "202300000494",
+        "infra_code": "LANE",
+        "date": "2023-10-25"
+      }
+    ],
+    "Avenue Maréchal de Saxe": [
+      {
+        "num_acc": "202300002520",
+        "infra_code": "BUS_LANE",
+        "date": "2023-03-25"
+      },
+      {
+        "num_acc": "202300042762",
+        "infra_code": "BUS_LANE",
+        "date": "2023-07-22"
+      },
+      {
+        "num_acc": "202300019443",
+        "infra_code": "BUS_LANE",
+        "date": "2023-10-14"
+      }
+    ],
+    "Avenue Maréchal Foch": [
+      {
+        "num_acc": "202300013494",
+        "infra_code": "LANE",
+        "date": "2023-02-03"
+      }
+    ],
+    "Avenue Paul Santy": [
+      {
+        "num_acc": "202300035042",
+        "infra_code": "BUS_LANE",
+        "date": "2023-01-12"
+      },
+      {
+        "num_acc": "202300003261",
+        "infra_code": "LANE",
+        "date": "2023-02-11"
+      },
+      {
+        "num_acc": "202300019298",
+        "infra_code": "BUS_LANE",
+        "date": "2023-10-15"
+      }
+    ],
+    "Avenue Pierre Allard": [
+      {
+        "num_acc": "202300048432",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-06-12"
+      }
+    ],
+    "Avenue Rockefeller": [
+      {
+        "num_acc": "202300029298",
+        "infra_code": "BUS_LANE",
+        "date": "2023-01-21"
+      },
+      {
+        "num_acc": "202300039998",
+        "infra_code": "LANE",
+        "date": "2023-02-23"
+      }
+    ],
+    "Avenue Roger Salengro": [
+      {
+        "num_acc": "202300001351",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-03-29"
+      },
+      {
+        "num_acc": "202300001510",
+        "infra_code": "BUS_LANE",
+        "date": "2023-12-19"
+      }
+    ],
+    "Avenue Sadi Carnot": [
+      {
+        "num_acc": "202300049984",
+        "infra_code": "TRACK",
+        "date": "2023-09-21"
+      },
+      {
+        "num_acc": "202300023052",
+        "infra_code": "TRACK",
+        "date": "2023-12-19"
+      }
+    ],
+    "Avenue Sidoine Apollinaire": [
+      {
+        "num_acc": "202300050201",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-09-27"
+      }
+    ],
+    "Avenue Victor Hugo": [
+      {
+        "num_acc": "202300053078",
+        "infra_code": "TRACK",
+        "date": "2023-02-13"
+      },
+      {
+        "num_acc": "202300004967",
+        "infra_code": "LANE",
+        "date": "2023-06-01"
+      }
+    ],
+    "Avenue Viviani": [
+      {
+        "num_acc": "202300048308",
+        "infra_code": "TRACK",
+        "date": "2023-09-28"
+      }
+    ],
+    "Boulevard de l'Artillerie": [
+      {
+        "num_acc": "202300016697",
+        "infra_code": "CALM_STREET",
+        "date": "2023-09-15"
+      }
+    ],
+    "Boulevard de Stalingrad": [
+      {
+        "num_acc": "202300011024",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-08-14"
+      }
+    ],
+    "Boulevard des Belges": [
+      {
+        "num_acc": "202300018327",
+        "infra_code": "TRACK",
+        "date": "2023-03-14"
+      }
+    ],
+    "Boulevard des Canuts": [
+      {
+        "num_acc": "202300002348",
+        "infra_code": "TRACK",
+        "date": "2023-05-04"
+      }
+    ],
+    "Boulevard des États-Unis": [
+      {
+        "num_acc": "202300052967",
+        "infra_code": "LANE",
+        "date": "2023-09-26"
+      }
+    ],
+    "Boulevard Irène Joliot-Curie": [
+      {
+        "num_acc": "202300051178",
+        "infra_code": "TRACK",
+        "date": "2023-06-11"
+      }
+    ],
+    "Boulevard Louis Pradel": [
+      {
+        "num_acc": "202300001365",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-06-10"
+      }
+    ],
+    "Boulevard Yves Farge": [
+      {
+        "num_acc": "202300052980",
+        "infra_code": "LANE",
+        "date": "2023-09-25"
+      }
+    ],
+    "Chemin de Peyssillieu": [
+      {
+        "num_acc": "202300053253",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-05-08"
+      }
+    ],
+    "Chemin de Villeneuve": [
+      {
+        "num_acc": "202300041907",
+        "infra_code": "LANE",
+        "date": "2023-04-06"
+      }
+    ],
+    "Chemin Départemental 12": [
+      {
+        "num_acc": "202300013838",
+        "infra_code": "LANE",
+        "date": "2023-04-26"
+      }
+    ],
+    "Chemin des Célestins": [
+      {
+        "num_acc": "202300028701",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-09-07"
+      }
+    ],
+    "Chemin du Grand Revoyet": [
+      {
+        "num_acc": "202300011602",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-02-06"
+      }
+    ],
+    "Chemin du Tronchon": [
+      {
+        "num_acc": "202300009368",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-09-14"
+      }
+    ],
+    "Chemin Finat Duclos": [
+      {
+        "num_acc": "202300051665",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-09-28"
+      }
+    ],
+    "Chemin Jean Petit": [
+      {
+        "num_acc": "202300049694",
+        "infra_code": "TRACK",
+        "date": "2023-07-17"
+      }
+    ],
+    "Cours André Philip": [
+      {
+        "num_acc": "202300003206",
+        "infra_code": "TRACK",
+        "date": "2023-02-12"
+      }
+    ],
+    "Cours Docteur Long": [
+      {
+        "num_acc": "202300031323",
+        "infra_code": "CALM_STREET",
+        "date": "2023-01-19"
+      }
+    ],
+    "Cours Émile Zola": [
+      {
+        "num_acc": "202300045844",
+        "infra_code": "LANE",
+        "date": "2023-04-04"
+      },
+      {
+        "num_acc": "202300011857",
+        "infra_code": "LANE",
+        "date": "2023-04-27"
+      },
+      {
+        "num_acc": "202300041652",
+        "infra_code": "LANE",
+        "date": "2023-05-15"
+      },
+      {
+        "num_acc": "202300022765",
+        "infra_code": "SHARED_PATH",
+        "date": "2023-12-19"
+      }
+    ],
+    "Cours Gambetta": [
+      {
+        "num_acc": "202300039651",
+        "infra_code": "BUS_LANE",
+        "date": "2023-02-24"
+      },
+      {
+        "num_acc": "202300019580",
+        "infra_code": "BUS_LANE",
+        "date": "2023-04-21"
+      },
+      {
+        "num_acc": "202300030809",
+        "infra_code": "BUS_LANE",
+        "date": "2023-09-07"
+      },
+      {
+        "num_acc": "202300038915",
+        "infra_code": "BUS_LANE",
+        "date": "2023-10-04"
+      }
+    ],
+    "Cours Lafayette": [
+      {
+        "num_acc": "202300029952",
+        "infra_code": "LANE",
+        "date": "2023-03-04"
+      },
+      {
+        "num_acc": "202300032854",
+        "infra_code": "LANE",
+        "date": "2023-12-13"
+      }
+    ],
+    "Cours Vitton": [
+      {
+        "num_acc": "202300053502",
+        "infra_code": "LANE",
+        "date": "2023-02-13"
+      }
+    ],
+    "Grande Rue": [
+      {
+        "num_acc": "202300016130",
+        "infra_code": "LANE",
+        "date": "2023-08-10"
+      },
+      {
+        "num_acc": "202300010949",
+        "infra_code": "CALM_STREET",
+        "date": "2023-08-14"
+      },
+      {
+        "num_acc": "202300021003",
+        "infra_code": "LANE",
+        "date": "2023-09-11"
+      }
+    ],
+    "Grande Rue de la Guillotière": [
+      {
+        "num_acc": "202300040038",
+        "infra_code": "LANE",
+        "date": "2023-04-08"
+      },
+      {
+        "num_acc": "202300019781",
+        "infra_code": "LANE",
+        "date": "2023-07-03"
+      }
+    ],
+    "Grande Rue de Saint-Clair": [
+      {
+        "num_acc": "202300009968",
+        "infra_code": "TRACK",
+        "date": "2023-04-26"
+      }
+    ],
+    "Montée de la Boucle": [
+      {
+        "num_acc": "202300039662",
+        "infra_code": "LANE",
+        "date": "2023-02-23"
+      },
+      {
+        "num_acc": "202300002342",
+        "infra_code": "TRACK",
+        "date": "2023-05-04"
+      }
+    ],
+    "Montée de la Rochette": [
+      {
+        "num_acc": "202300045854",
+        "infra_code": "CALM_STREET",
+        "date": "2023-08-28"
+      }
+    ],
+    "Montée des Carmélites": [
+      {
+        "num_acc": "202300048321",
+        "infra_code": "CALM_STREET",
+        "date": "2023-06-14"
+      }
+    ],
+    "Montée du Chemin Neuf": [
+      {
+        "num_acc": "202300004424",
+        "infra_code": "LANE",
+        "date": "2023-06-07"
+      }
+    ],
+    "Montée du Lyonnais": [
+      {
+        "num_acc": "202300000291",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-11-29"
+      }
+    ],
+    "Place Bellecour": [
+      {
+        "num_acc": "202300042678",
+        "infra_code": "BUS_LANE",
+        "date": "2023-10-02"
+      }
+    ],
+    "Place Jules Ferry": [
+      {
+        "num_acc": "202300032840",
+        "infra_code": "LANE",
+        "date": "2023-09-06"
+      }
+    ],
+    "Place Tobie Robatel": [
+      {
+        "num_acc": "202300046465",
+        "infra_code": "LANE",
+        "date": "2023-09-30"
+      }
+    ],
+    "Pont de la Guillotière": [
+      {
+        "num_acc": "202300036708",
+        "infra_code": "LANE",
+        "date": "2023-12-11"
+      }
+    ],
+    "Pont de la Mulatière": [
+      {
+        "num_acc": "202300033978",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-04-11"
+      }
+    ],
+    "Pont Kitchener-Marchand": [
+      {
+        "num_acc": "202300009962",
+        "infra_code": "BUS_LANE",
+        "date": "2023-04-28"
+      }
+    ],
+    "Pont Pasteur": [
+      {
+        "num_acc": "202300025470",
+        "infra_code": "LANE",
+        "date": "2023-04-18"
+      }
+    ],
+    "Quai André Lassagne": [
+      {
+        "num_acc": "202300042408",
+        "infra_code": "BUS_LANE",
+        "date": "2023-12-08"
+      }
+    ],
+    "Quai Claude Bernard": [
+      {
+        "num_acc": "202300007242",
+        "infra_code": "TRACK",
+        "date": "2023-12-17"
+      }
+    ],
+    "Quai Clemenceau": [
+      {
+        "num_acc": "202300014719",
+        "infra_code": "LANE",
+        "date": "2023-06-01"
+      }
+    ],
+    "Quai d'Illhaeusern": [
+      {
+        "num_acc": "202300035727",
+        "infra_code": "TRACK",
+        "date": "2023-05-19"
+      }
+    ],
+    "Quai de Bondy": [
+      {
+        "num_acc": "202300013157",
+        "infra_code": "TRACK",
+        "date": "2023-09-17"
+      }
+    ],
+    "Quai du Commerce": [
+      {
+        "num_acc": "202300025408",
+        "infra_code": "TRACK",
+        "date": "2023-10-11"
+      }
+    ],
+    "Quai Jean Moulin": [
+      {
+        "num_acc": "202300041909",
+        "infra_code": "BUS_LANE",
+        "date": "2023-04-05"
+      }
+    ],
+    "Quai Jules Courmont": [
+      {
+        "num_acc": "202300022428",
+        "infra_code": "BUS_LANE",
+        "date": "2023-01-27"
+      },
+      {
+        "num_acc": "202300020997",
+        "infra_code": "LANE",
+        "date": "2023-09-12"
+      }
+    ],
+    "Quai Paul Sédallian": [
+      {
+        "num_acc": "202300052988",
+        "infra_code": "TRACK",
+        "date": "2023-09-26"
+      },
+      {
+        "num_acc": "202300050194",
+        "infra_code": "TRACK",
+        "date": "2023-09-28"
+      }
+    ],
+    "Quai Perrache": [
+      {
+        "num_acc": "202300008664",
+        "infra_code": "TRACK",
+        "date": "2023-11-23"
+      }
+    ],
+    "Quai Pierre Dupont": [
+      {
+        "num_acc": "202300013767",
+        "infra_code": "TRACK",
+        "date": "2023-04-27"
+      },
+      {
+        "num_acc": "202300015962",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-07-06"
+      }
+    ],
+    "Quai Raoul Carrié": [
+      {
+        "num_acc": "202300043105",
+        "infra_code": "CALM_STREET",
+        "date": "2023-07-19"
+      }
+    ],
+    "Quai Saint-Vincent": [
+      {
+        "num_acc": "202300054723",
+        "infra_code": "LANE",
+        "date": "2023-06-16"
+      }
+    ],
+    "Quai Victor Augagneur": [
+      {
+        "num_acc": "202300038227",
+        "infra_code": "TRACK",
+        "date": "2023-04-09"
+      },
+      {
+        "num_acc": "202300027826",
+        "infra_code": "LANE",
+        "date": "2023-04-15"
+      },
+      {
+        "num_acc": "202300037955",
+        "infra_code": "TRACK",
+        "date": "2023-05-18"
+      }
+    ],
+    "Rocade Est": [
+      {
+        "num_acc": "202300044699",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-10-01"
+      }
+    ],
+    "Rond-point de La Doua": [
+      {
+        "num_acc": "202300040726",
+        "infra_code": "LANE",
+        "date": "2023-10-03"
+      }
+    ],
+    "Route de Chasse-sur-Rhône": [
+      {
+        "num_acc": "202300036695",
+        "infra_code": "TRACK",
+        "date": "2023-10-10"
+      }
+    ],
+    "Route de Genas": [
+      {
+        "num_acc": "202300048480",
+        "infra_code": "BUS_LANE",
+        "date": "2023-07-18"
+      },
+      {
+        "num_acc": "202300024729",
+        "infra_code": "BUS_LANE",
+        "date": "2023-11-14"
+      }
+    ],
+    "Route de la Libération": [
+      {
+        "num_acc": "202300041264",
+        "infra_code": "BUS_LANE",
+        "date": "2023-06-15"
+      }
+    ],
+    "Route de Strasbourg": [
+      {
+        "num_acc": "202300033288",
+        "infra_code": "LANE",
+        "date": "2023-01-17"
+      }
+    ],
+    "Route de Vénissieux": [
+      {
+        "num_acc": "202300001022",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-05-05"
+      }
+    ],
+    "Route de Vienne": [
+      {
+        "num_acc": "202300034946",
+        "infra_code": "LANE",
+        "date": "2023-10-06"
+      }
+    ],
+    "Rue Anatole France": [
+      {
+        "num_acc": "202300042819",
+        "infra_code": "CONTRAFLOW",
+        "date": "2023-07-22"
+      }
+    ],
+    "Rue André Bollier": [
+      {
+        "num_acc": "202300018625",
+        "infra_code": "LANE",
+        "date": "2023-09-14"
+      }
+    ],
+    "Rue André Philip": [
+      {
+        "num_acc": "202300034676",
+        "infra_code": "LANE",
+        "date": "2023-09-05"
+      },
+      {
+        "num_acc": "202300040557",
+        "infra_code": "CALM_STREET",
+        "date": "2023-12-08"
+      }
+    ],
+    "Rue Antoine Lumière": [
+      {
+        "num_acc": "202300034947",
+        "infra_code": "BUS_LANE",
+        "date": "2023-10-06"
+      }
+    ],
+    "Rue Auguste Comte": [
+      {
+        "num_acc": "202300049061",
+        "infra_code": "LANE",
+        "date": "2023-06-13"
+      }
+    ],
+    "Rue Boileau": [
+      {
+        "num_acc": "202300021853",
+        "infra_code": "LANE",
+        "date": "2023-08-04"
+      }
+    ],
+    "Rue Bonnand": [
+      {
+        "num_acc": "202300004534",
+        "infra_code": "LANE",
+        "date": "2023-03-23"
+      }
+    ],
+    "Rue Challemel-Lacour": [
+      {
+        "num_acc": "202300026451",
+        "infra_code": "LANE",
+        "date": "2023-05-25"
+      }
+    ],
+    "Rue d'Alsace": [
+      {
+        "num_acc": "202300043753",
+        "infra_code": "LANE",
+        "date": "2023-02-21"
+      }
+    ],
+    "Rue d'Anvers": [
+      {
+        "num_acc": "202300053570",
+        "infra_code": "LANE",
+        "date": "2023-10-27"
+      }
+    ],
+    "Rue d’Arménie": [
+      {
+        "num_acc": "202300030805",
+        "infra_code": "TRACK",
+        "date": "2023-09-07"
+      }
+    ],
+    "Rue de Gerland": [
+      {
+        "num_acc": "202300046744",
+        "infra_code": "CALM_STREET",
+        "date": "2023-07-19"
+      }
+    ],
+    "Rue de l'Épargne": [
+      {
+        "num_acc": "202300039995",
+        "infra_code": "TRACK",
+        "date": "2023-02-23"
+      },
+      {
+        "num_acc": "202300036089",
+        "infra_code": "LANE",
+        "date": "2023-04-10"
+      }
+    ],
+    "Rue de la Bannière": [
+      {
+        "num_acc": "202300006681",
+        "infra_code": "SHARED_PATH",
+        "date": "2023-03-22"
+      }
+    ],
+    "Rue de la Barre": [
+      {
+        "num_acc": "202300052676",
+        "infra_code": "LANE",
+        "date": "2023-02-14"
+      }
+    ],
+    "Rue de la Charité": [
+      {
+        "num_acc": "202300016558",
+        "infra_code": "LANE",
+        "date": "2023-11-18"
+      }
+    ],
+    "Rue de la République": [
+      {
+        "num_acc": "202300004044",
+        "infra_code": "LANE",
+        "date": "2023-05-03"
+      }
+    ],
+    "Rue de Marseille": [
+      {
+        "num_acc": "202300028899",
+        "infra_code": "TRACK",
+        "date": "2023-06-27"
+      }
+    ],
+    "Rue de Reims": [
+      {
+        "num_acc": "202300039693",
+        "infra_code": "CALM_STREET",
+        "date": "2023-02-24"
+      }
+    ],
+    "Rue de Saint-Cyr": [
+      {
+        "num_acc": "202300052010",
+        "infra_code": "BUS_LANE",
+        "date": "2023-03-29"
+      }
+    ],
+    "Rue des Antonins": [
+      {
+        "num_acc": "202300013598",
+        "infra_code": "LANE",
+        "date": "2023-10-18"
+      }
+    ],
+    "Rue des Macchabées": [
+      {
+        "num_acc": "202300025157",
+        "infra_code": "CALM_STREET",
+        "date": "2023-06-30"
+      }
+    ],
+    "Rue Desaix": [
+      {
+        "num_acc": "202300009161",
+        "infra_code": "CALM_STREET",
+        "date": "2023-12-30"
+      }
+    ],
+    "Rue Domer": [
+      {
+        "num_acc": "202300032017",
+        "infra_code": "LANE",
+        "date": "2023-11-10"
+      }
+    ],
+    "Rue du 4 Août 1789": [
+      {
+        "num_acc": "202300040024",
+        "infra_code": "LANE",
+        "date": "2023-02-23"
+      },
+      {
+        "num_acc": "202300024929",
+        "infra_code": "LANE",
+        "date": "2023-09-10"
+      }
+    ],
+    "Rue du Bon Pasteur": [
+      {
+        "num_acc": "202300051926",
+        "infra_code": "CONTRAFLOW",
+        "date": "2023-09-27"
+      }
+    ],
+    "Rue du Bourbonnais": [
+      {
+        "num_acc": "202300015964",
+        "infra_code": "LANE",
+        "date": "2023-11-19"
+      }
+    ],
+    "Rue du Dauphiné": [
+      {
+        "num_acc": "202300046462",
+        "infra_code": "LANE",
+        "date": "2023-09-29"
+      }
+    ],
+    "Rue du Docteur Bonhomme": [
+      {
+        "num_acc": "202300031213",
+        "infra_code": "LANE",
+        "date": "2023-01-20"
+      }
+    ],
+    "Rue du Docteur Bouchut": [
+      {
+        "num_acc": "202300026444",
+        "infra_code": "LANE",
+        "date": "2023-05-25"
+      }
+    ],
+    "Rue du Docteur Paul Diday": [
+      {
+        "num_acc": "202300022415",
+        "infra_code": "LANE",
+        "date": "2023-01-28"
+      }
+    ],
+    "Rue du Général Mouton-Duvernet": [
+      {
+        "num_acc": "202300032858",
+        "infra_code": "TRACK",
+        "date": "2023-12-13"
+      }
+    ],
+    "Rue du Professeur Beauvisage": [
+      {
+        "num_acc": "202300023845",
+        "infra_code": "LANE",
+        "date": "2023-03-09"
+      }
+    ],
+    "Rue du Progrès": [
+      {
+        "num_acc": "202300050343",
+        "infra_code": "LANE",
+        "date": "2023-09-28"
+      }
+    ],
+    "Rue Duguesclin": [
+      {
+        "num_acc": "202300008515",
+        "infra_code": "LANE",
+        "date": "2023-03-21"
+      }
+    ],
+    "Rue Édouard Aynard": [
+      {
+        "num_acc": "202300049930",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-03-28"
+      }
+    ],
+    "Rue Élisée Reclus": [
+      {
+        "num_acc": "202300024640",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-12-19"
+      }
+    ],
+    "Rue Ferdinand Buisson": [
+      {
+        "num_acc": "202300014700",
+        "infra_code": "LANE",
+        "date": "2023-03-16"
+      }
+    ],
+    "Rue Feuillat": [
+      {
+        "num_acc": "202300008521",
+        "infra_code": "TRACK",
+        "date": "2023-03-21"
+      },
+      {
+        "num_acc": "202300012510",
+        "infra_code": "LANE",
+        "date": "2023-12-27"
+      }
+    ],
+    "Rue Fleury": [
+      {
+        "num_acc": "202300012477",
+        "infra_code": "LANE",
+        "date": "2023-07-07"
+      }
+    ],
+    "Rue Garibaldi": [
+      {
+        "num_acc": "202300048398",
+        "infra_code": "LANE",
+        "date": "2023-07-18"
+      },
+      {
+        "num_acc": "202300005341",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-08-15"
+      },
+      {
+        "num_acc": "202300012204",
+        "infra_code": "LANE",
+        "date": "2023-11-21"
+      }
+    ],
+    "Rue Guitton": [
+      {
+        "num_acc": "202300032365",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-03-01"
+      }
+    ],
+    "Rue Henri Barbusse": [
+      {
+        "num_acc": "202300032345",
+        "infra_code": "LANE",
+        "date": "2023-03-01"
+      }
+    ],
+    "Rue Henri Moissan": [
+      {
+        "num_acc": "202300003374",
+        "infra_code": "TRACK",
+        "date": "2023-10-24"
+      }
+    ],
+    "Rue Jacques-Louis Hénon": [
+      {
+        "num_acc": "202300028699",
+        "infra_code": "CALM_STREET",
+        "date": "2023-09-08"
+      }
+    ],
+    "Rue Jean Jaurès": [
+      {
+        "num_acc": "202300039468",
+        "infra_code": "LANE",
+        "date": "2023-11-06"
+      }
+    ],
+    "Rue Jean Voillot": [
+      {
+        "num_acc": "202300005634",
+        "infra_code": "CONTRAFLOW",
+        "date": "2023-09-21"
+      }
+    ],
+    "Rue Joannès Carret": [
+      {
+        "num_acc": "202300024994",
+        "infra_code": "BUS_LANE",
+        "date": "2023-12-18"
+      }
+    ],
+    "Rue Joliot-Curie": [
+      {
+        "num_acc": "202300014723",
+        "infra_code": "CALM_STREET",
+        "date": "2023-06-01"
+      }
+    ],
+    "Rue Joseph Blein": [
+      {
+        "num_acc": "202300002377",
+        "infra_code": "LANE",
+        "date": "2023-05-04"
+      }
+    ],
+    "Rue Laure Diebold": [
+      {
+        "num_acc": "202300036838",
+        "infra_code": "CALM_STREET",
+        "date": "2023-10-05"
+      }
+    ],
+    "Rue Louis": [
+      {
+        "num_acc": "202300020976",
+        "infra_code": "LANE",
+        "date": "2023-09-12"
+      }
+    ],
+    "Rue Louis Blanc": [
+      {
+        "num_acc": "202300011494",
+        "infra_code": "LANE",
+        "date": "2023-10-19"
+      }
+    ],
+    "Rue Montesquieu": [
+      {
+        "num_acc": "202300036214",
+        "infra_code": "LANE",
+        "date": "2023-11-07"
+      }
+    ],
+    "Rue Paul Bert": [
+      {
+        "num_acc": "202300021852",
+        "infra_code": "CALM_STREET",
+        "date": "2023-08-04"
+      }
+    ],
+    "Rue Poizat": [
+      {
+        "num_acc": "202300026839",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-09-09"
+      }
+    ],
+    "Rue Ravat": [
+      {
+        "num_acc": "202300046179",
+        "infra_code": "LANE",
+        "date": "2023-12-05"
+      }
+    ],
+    "Rue Sully": [
+      {
+        "num_acc": "202300024545",
+        "infra_code": "LANE",
+        "date": "2023-05-26"
+      }
+    ],
+    "Rue Terme": [
+      {
+        "num_acc": "202300015355",
+        "infra_code": "CALM_STREET",
+        "date": "2023-02-01"
+      }
+    ],
+    "Rue Vauban": [
+      {
+        "num_acc": "202300031997",
+        "infra_code": "LANE",
+        "date": "2023-05-22"
+      }
+    ],
+    "Rue Vendôme": [
+      {
+        "num_acc": "202300011331",
+        "infra_code": "MIXED_TRAFFIC",
+        "date": "2023-09-18"
+      }
+    ],
+    "Rue Villon": [
+      {
+        "num_acc": "202300035290",
+        "infra_code": "LANE",
+        "date": "2023-06-16"
+      }
+    ]
+  }
+}

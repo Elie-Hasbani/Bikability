@@ -1,14 +1,15 @@
 # Bikeability index of Lyon — data pipelines
 
 IF5OT7 Data Engineering, Project 2 (INSA Lyon). One Airflow DAG builds the data of the
-bikeability index of the Métropole de Lyon.
+bikeability index of the Métropole de Lyon. The repository is self-contained: `docker compose`
+starts Airflow, the OLAP warehouse (PostgreSQL) and pgAdmin (see **Quick start**).
 
 Implemented so far:
 
 | Part | What it does |
 |---|---|
 | OSM street reference | Reads the regional `.osm.pbf` (the street-name reference, never modified) and caches the Métropole de Lyon boundary and every bike-relevant street. |
-| BAAC road crashes | BAAC csv files → cyclist crashes of the Grand Lyon, attached to an OSM street, with the infrastructure where the crash happened (`infra_code`), quality-checked, exported as a JSON document grouped by OSM road name. |
+| BAAC road crashes | For every year 2021–2025: BAAC csv files → cyclist crashes of the Grand Lyon, attached to an OSM street, with the infrastructure where the crash happened (`infra_code`), quality-checked, exported as a JSON document grouped by OSM road name. |
 | Gold star schema (PostgreSQL) | Creates the star schema and loads `dim_date`, `dim_infrastructure`, `dim_segment` (SCD 2) and the crash measures of `fact_segment_bikeability`. |
 
 Every other task of the DAG (other sources, Vélo'v facts, Postgres bronze loads, dbt models and
@@ -27,70 +28,128 @@ src/bikeability/
   baac/                           BAAC pipeline, one module per step (pipeline.py runs them)
   warehouse/                      gold star schema: DDL (schema.py), one loader per table (load.py runs them)
 Data/
-  BAAC/                           raw BAAC csv files (caract-2025.csv, lieux-2025.csv, vehicules-2025.csv, usagers-2025.csv)
+  BAAC/                           raw BAAC csv files, 4 per year 2021-2025 (caract, lieux, vehicules, usagers)
   Map/                            OpenStreetMap extract (rhone-alpes-YYMMDD.osm.pbf)
   staging/                        intermediate files (generated, safe to delete)
   output/baac/                    final JSON, data-quality report (generated)
-Dockerfile, docker-compose.yml    Airflow 3.1 + PostgreSQL 16
+Dockerfile, docker-compose.yml    the stack: Airflow 3.1 + OLAP warehouse (PostgreSQL 16) + pgAdmin
+docker/pgadmin/servers.json       the warehouse, pre-registered in pgAdmin
+docker/airflow-course.override.yml  optional: run the DAG in the course Airflow stack instead
+.env.example                      settings and secrets of the stack (copy to .env)
 requirements.txt                  Python libraries (pinned to the Airflow 3.1.0 constraints)
 ```
 
 ## Input data
 
 * **BAAC** (ONISR, data.gouv.fr, "Bases de données annuelles des accidents corporels de la
-  circulation routière"): the 4 csv files of a year in `Data/BAAC/`. Vintages 2019 and later
-  are supported (official file names of every year are recognised).
+  circulation routière"): for each year 2021–2025, the 4 csv files in `Data/BAAC/`:
+  `caract-YYYY.csv` (named `carcteristiques-YYYY.csv` in 2021 and 2022), `lieux-YYYY.csv`,
+  `vehicules-YYYY.csv`, `usagers-YYYY.csv` (not the `vehicules-immatricule-*` files). The DAG
+  processes every year from `BAAC_FIRST_YEAR` to `BAAC_LAST_YEAR`; a year whose 4 files are not
+  all present fails (task `check_files`), the other years still run.
 * **OpenStreetMap**: the Geofabrik Rhône-Alpes extract in `Data/Map/`
   (<https://download.geofabrik.de/europe/france/rhone-alpes-latest.osm.pbf>, ≈ 530 MB, not in git).
   The most recent `*.osm.pbf` of the folder is used unless `OSM_PBF_FILE` names another one.
 
-## Run the BAAC pipeline without Airflow
+## Quick start (Docker): everything to launch
 
-Python 3.12, from the repository root:
+Prerequisites: Docker Desktop running (on Windows/WSL: *Settings ▸ Resources ▸ WSL integration*
+enabled for your distribution), the data files of **Input data** in `Data/`.
+
+**Once** (from the repository root):
+
+```bash
+cp .env.example .env                 # 1. settings; edit AIRFLOW_UID (= `id -u`) and the secrets
+mkdir -p logs config plugins         # 2. Airflow runtime folders
+docker compose build                 # 3. Airflow 3.1 image + requirements.txt (a few minutes)
+docker compose up airflow-init       # 4. Airflow database and admin user (ends with "exited with code 0")
+```
+
+**Every time:**
+
+```bash
+docker compose up -d                 # 5. start Airflow, the warehouse and pgAdmin
+```
+
+6. Open the Airflow UI <http://localhost:8088> (login `airflow` / `airflow`, see `.env`),
+   un-pause **bikeability_pipeline**, click **Trigger DAG** ▸ **Trigger**. The run processes
+   2021 to 2025 (≈ 5 min, the first run also reads the `.osm.pbf`).
+   From the command line instead:
+   `docker compose exec airflow-scheduler airflow dags unpause bikeability_pipeline`, then
+   `docker compose exec airflow-scheduler airflow dags trigger bikeability_pipeline`.
+7. Results: JSON files in `Data/output/baac/`; star schema in the warehouse, database
+   `bikeability`, schema `gold`: pgAdmin <http://localhost:5070> (login from `.env`; the server
+   "Bikeability warehouse" is pre-registered, its password is `WAREHOUSE_PASSWORD`), or
+   `docker compose exec warehouse psql -U bikeability -d bikeability`.
+
+Stop with `docker compose down` (data kept); `docker compose down -v` also deletes the Airflow
+history and the warehouse.
+
+| Service | Role | Host port |
+|---|---|---|
+| `airflow-apiserver` | Airflow UI and API | `AIRFLOW_PORT` (8088) |
+| `airflow-scheduler` | schedules and runs the tasks (LocalExecutor, 8 at a time) | – |
+| `airflow-dag-processor`, `airflow-triggerer` | parse the DAG file, deferred tasks | – |
+| `airflow-db` | PostgreSQL, Airflow metadata | – |
+| `warehouse` | PostgreSQL, OLAP warehouse (`bikeability.gold`) | `WAREHOUSE_PORT` (5440) |
+| `pgadmin` | web UI of the warehouse | `PGADMIN_PORT` (5070) |
+
+The warehouse tasks connect through the Airflow connection `bikeability_dwh`, defined by the
+stack from the `WAREHOUSE_*` variables of `.env` (no manual set-up).
+
+### Troubleshooting
+
+* **Tasks failed right after a restart, with an almost empty log** (it stops after "Filling up
+  the DagBag"): the Airflow API ran out of metadata-database connections (`QueuePool limit ...
+  reached` in `docker compose logs airflow-apiserver`). The stack now allows more connections and
+  runs at most 8 tasks at a time, and every task is retried once; clear the failed tasks or
+  trigger the DAG again.
+* **pgAdmin or another UI does not open in the browser**: check the port in `.env`; browsers
+  refuse some ports (5060, 5061, 6000: `ERR_UNSAFE_PORT`). `docker compose ps` shows the
+  published ports.
+* **A year fails at `check_files`**: one of its 4 csv files is missing in `Data/BAAC/`; the task
+  log names it.
+
+## Run without Airflow (command line)
+
+Python 3.12, from the repository root (the warehouse of the stack must be up for the second command):
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-PYTHONPATH=src python -m bikeability.baac.pipeline --year 2025            # every step (≈ 2.5 min the first time)
-PYTHONPATH=src python -m bikeability.baac.pipeline --step match_osm_streets   # one step
-PYTHONPATH=src python -m bikeability.baac.pipeline --list                 # step names
+PYTHONPATH=src python -m bikeability.baac.pipeline                  # BAAC, every year 2021-2025
+PYTHONPATH=src python -m bikeability.baac.pipeline --year 2024      # one year (repeatable)
+PYTHONPATH=src python -m bikeability.warehouse.load                 # schema, dimensions, crashes 2021-2025
 ```
 
-The first run reads the `.osm.pbf` (≈ 100 s); later runs reuse the cache in
-`Data/staging/osm/` and take a few seconds.
+The first run reads the `.osm.pbf` (≈ 100 s); later runs reuse the cache in `Data/staging/osm/`.
+On the command line the warehouse is reached on `localhost:WAREHOUSE_PORT` with the login of
+`.env`.
 
-## Run with Airflow (Docker)
+### Add or change years
 
-Prerequisite on Windows/WSL: Docker Desktop running, with *Settings ▸ Resources ▸ WSL
-integration* enabled for your distribution (`docker compose version` must work in WSL).
-Stop the course Airflow stack first if it uses ports 8080/5432 (or change them in `.env`).
+* Add the 4 csv files of the year to `Data/BAAC/`, set `BAAC_FIRST_YEAR` / `BAAC_LAST_YEAR` in
+  `.env`, then `docker compose up -d` (the DAG gets one task group per year).
+* Each year writes its own files (`Data/staging/baac/<year>/`, `..._<year>.json`) and replaces
+  only its own crash measures in the fact table: re-running never duplicates rows.
 
-```bash
-cp .env.example .env               # set AIRFLOW_UID=$(id -u) and a JWT secret (see the file)
-mkdir -p logs config plugins
-docker compose build               # Airflow 3.1 image + requirements.txt
-docker compose up airflow-init     # once: database, admin user (exit code 0 expected)
-docker compose up -d
-```
+### Alternative: the course Airflow stack
 
-1. Open <http://localhost:8080> (login from `.env`, `airflow` / `airflow` by default).
-2. Un-pause `bikeability_pipeline`, then *Trigger* it. The form shows the parameters below
-   (`year` = BAAC vintage to process).
-3. Results appear in `Data/output/baac/` on the host; task logs in the UI (or `logs/`).
-
-Stop with `docker compose down` (`down -v` also deletes the Postgres volume).
-
-The `warehouse` tasks write to the PostgreSQL of the course OLAP stack (`db_olap`, port 5434),
-reached from the Airflow containers through `host.docker.internal`: start that stack first.
+`docker/airflow-course.override.yml` adds the project to the course stack
+(`~/5IF/dataengtp/02_airflow`) without editing its compose file: add
+`BIKEABILITY_HOME=<repo>` and `COMPOSE_FILE=docker-compose.yml:<repo>/docker/airflow-course.override.yml`
+to its `.env`, `docker compose up -d` there, and create the Airflow connection `bikeability_dwh`
+(Postgres; Extra `{"dwh_schema": "gold"}`). Do not run the DAG in both stacks at the same time:
+they share `Data/`.
 
 ### Parameters
 
 | Environment variable | DAG param | Default | Meaning |
 |---|---|---|---|
-| `BIKEABILITY_DATA_DIR` | – | `<repo>/Data` (`/opt/airflow/data` in Docker) | data folder |
-| `BAAC_YEAR` | `year` | 2025 | BAAC vintage (file version) |
+| `BIKEABILITY_DATA_DIR` | – | `<repo>/Data` (`/opt/airflow/data` in the stack) | data folder |
+| `BAAC_FIRST_YEAR`, `BAAC_LAST_YEAR` | – | 2021, 2025 | BAAC vintages processed (one task group per year) |
 | `OSM_PBF_FILE` | `osm_pbf_file` | newest `*.osm.pbf` | OSM extract in `Data/Map` |
 | – | `intersection_radius_m` | 15 | circle drawn around crashes at an intersection |
 | – | `max_snap_distance_m` | 50 | beyond it, a crash stays unmatched |
@@ -102,37 +161,39 @@ reached from the Airflow containers through `host.docker.internal`: start that s
 
 The same parameters exist as command-line flags (`python -m bikeability.baac.pipeline --help`).
 
-Warehouse connection (environment / `.env`, see `.env.example`): `DWH_HOST` (localhost;
-`DWH_DOCKER_HOST` = host.docker.internal inside Airflow), `DWH_PORT` (5434), `DWH_DB`
-(bikeability, created on first load), `DWH_SCHEMA` (gold), `DWH_USER`, `DWH_PASSWORD`.
+Warehouse connection: in Airflow, the connection `bikeability_dwh` (name set by `DWH_CONN_ID`);
+on the command line, `localhost:WAREHOUSE_PORT` with the `WAREHOUSE_*` login of `.env`, unless
+`DWH_HOST`, `DWH_PORT`, `DWH_DB`, `DWH_SCHEMA`, `DWH_USER`, `DWH_PASSWORD` are set.
 `DATE_DIM_START_YEAR` (2019) sets the first day of `dim_date`.
 
 ## The Airflow DAG
 
-`bikeability_pipeline`, monthly, `catchup=False`, one active run at a time. Solid boxes are
-implemented, dashed boxes are mocks.
+`bikeability_pipeline`, monthly, `catchup=False`, one active run at a time, 71 tasks. Solid boxes
+are implemented, dashed boxes are mocks. Each year 2021–2025 has its own task group `baac_<year>`:
+`check_files` fails when one of its 4 csv files is missing, which stops that year only (the run
+then ends failed, the other years are processed).
 
 ```mermaid
 flowchart LR
   start --> dl_osm[download_osm_pbf]:::mock --> osm[build_osm_reference]
-  start --> dl_baac[download_baac_csv]:::mock --> b1
-  subgraph baac
-    b1[ingest_csv] --> b2[filter_grand_lyon] --> b3[filter_bikes] --> b4[merge_tables]
+  start --> dl_baac[download_baac_csv]:::mock --> c0
+  subgraph year["baac_YYYY — one group per year 2021…2025"]
+    c0[check_files] --> b1[ingest_csv] --> b2[filter_grand_lyon] --> b3[filter_bikes] --> b4[merge_tables]
     b4 --> b5[match_osm_streets] --> b6[assign_infra_code] --> b7[quality_checks] --> b8[export_json]
+    b8 --> wf[load_fact_crashes]
   end
   osm --> b2
-  start --> gl[ingest_grandlyon_wfs]:::mock --> lgl[load_grandlyon]:::mock
-  start --> vv[export_velov_from_mongo]:::mock --> lvv[load_velov]:::mock --> cvv[check_velov_capacity]:::mock
-  start --> cr[ingest_criter]:::mock --> lcr[load_criter]:::mock
-  start --> te[ingest_terrain]:::mock --> lte[load_terrain]:::mock
   subgraph warehouse
     w0[create_schema] --> wd[load_dim_date] & wi[load_dim_infrastructure] & ws[load_dim_segment]
-    wd & wi & ws --> wf[load_fact_crashes]
     wd & ws --> wv[load_fact_velov]:::mock
   end
   start --> w0
   osm --> ws
-  b8 --> wf
+  wd & wi & ws --> wf
+  start --> gl[ingest_grandlyon_wfs]:::mock --> lgl[load_grandlyon]:::mock
+  start --> vv[export_velov_from_mongo]:::mock --> lvv[load_velov]:::mock --> cvv[check_velov_capacity]:::mock
+  start --> cr[ingest_criter]:::mock --> lcr[load_criter]:::mock
+  start --> te[ingest_terrain]:::mock --> lte[load_terrain]:::mock
   cvv --> wv
   wf & wv & lgl & lcr & lte --> s[dbt_run_silver]:::mock --> g[dbt_run_gold]:::mock --> t[dbt_test]:::mock
   classDef mock stroke-dasharray: 5 5
@@ -146,6 +207,7 @@ year: re-running the DAG never duplicates rows (identical output, checked).
 
 | Step | Output |
 |---|---|
+| `check_files` | the 4 csv files of the year are in `Data/BAAC/`, otherwise the year fails (error naming the missing files) |
 | `ingest_csv` | the 4 csv files typed (ids without spaces, decimal commas, broken header of `vehicules`, "N/A") |
 | `filter_grand_lyon` | crashes whose lat/long fall inside the Métropole de Lyon polygon (OSM relation 4850450, `ref:INSEE=69M`); dep-69 crashes without coordinates are listed in the quality report (`rejects`) |
 | `filter_bikes` | crashes involving a bicycle (`catv` 01) or an e-bike (`catv` 80) |
@@ -212,12 +274,12 @@ of road names taken from OSM (≥ 95 %), `infra_code` coverage.
 
 ## Gold star schema (PostgreSQL)
 
-Database `bikeability`, schema `gold`, in the PostgreSQL 18 container of the course OLAP stack
-(`db_olap`, host port 5434). PostGIS is not installed there: geometries are WKT text (EPSG:4326).
+Database `bikeability`, schema `gold`, in the `warehouse` service of the stack (PostgreSQL 16,
+host port `WAREHOUSE_PORT` = 5440). PostGIS is not used: geometries are WKT text (EPSG:4326).
 DDL: `src/bikeability/warehouse/schema.py`.
 
 ```bash
-PYTHONPATH=src python -m bikeability.warehouse.load --year 2025            # schema + every table (≈ 10 s)
+PYTHONPATH=src python -m bikeability.warehouse.load                      # schema, dimensions, crashes 2021-2025 (≈ 20 s)
 PYTHONPATH=src python -m bikeability.warehouse.load --step load_dim_segment
 PYTHONPATH=src python -m bikeability.warehouse.load --recreate             # drop the schema first
 ```
@@ -314,14 +376,17 @@ disappear are closed the same way. Geometry and length are overwritten (type 1).
 starts at 1900-01-01 so that older facts find their segment; re-loading the same extract changes
 nothing and an older extract is refused (all checked on a test schema).
 
-**Crash facts.** The JSON gives `num_acc`, road, `infra_code` and date. The link with the
+**Crash facts** (task `baac_<year>.load_fact_crashes`, one per year). The JSON gives `num_acc`, road, `infra_code` and date. The link with the
 warehouse is the street name: the JSON road and `dim_segment.street_name` are compared after
 normalisation (case, accents, punctuation). A street has several segments: the crash goes to the
 segment of its street, valid on the crash date (SCD 2), nearest to the crash location. The
 location and the severity are not in the JSON: they are looked up by `num_acc` in the staging
 file of the same run (the load stops if road, date or `infra_code` disagree, or if a street has
 no segment). In 2025 the median distance crash → segment is 2.4 m; 3 crashes are far from their
-address street (66, 185 and 391 m: the BAAC position is far from the street named in the address).
+address street (66, 185 and 391 m: the BAAC position is far from the street named in the address). A crash whose
+street is not in `dim_segment` cannot get a segment: it happened off the cycling network (A42
+motorway in 2021, Montée de la Rochette, tagged `bicycle=no`, in 2022 and 2023). It is reported
+in the task summary and log, and not loaded (1 crash per year in 2021–2023).
 `crash_severe_count` counts crashes with a cyclist killed or hospitalised; `crash_rate_per_km`
 = crashes / segment length, not additive (recompute it from sums when aggregating).
 
@@ -353,7 +418,24 @@ Roads are sorted alphabetically (case and accents ignored), crashes by date. Eve
 `Data/staging/baac/<year>/06_cyclists_infra.parquet` (one row per cyclist, key
 `(num_acc, id_vehicule, id_usager)`); BAAC codes keep their official values there.
 
-## Results for 2025
+## Results 2021–2025
+
+One DAG run of the Docker stack (71 tasks, all successful; a second run left the warehouse
+unchanged):
+
+| Year | Crashes in the Métropole | Bike crashes (JSON) | Roads (JSON) | Matched to an OSM segment | Road name from OSM | Loaded in the warehouse (severe) |
+|---|---|---|---|---|---|---|
+| 2021 | 2 105 | 273 | 189 | 99.6 % | 99.6 % | 272 (38) |
+| 2022 | 1 813 | 231 | 178 | 99.6 % | 99.6 % | 230 (32) |
+| 2023 | 1 578 | 193 | 152 | 99.5 % | 99.5 % | 192 (38) |
+| 2024 | 1 290 | 176 | 122 | 99.4 % | 100 % | 176 (34) |
+| 2025 | 1 360 | 183 | 141 | 100 % | 100 % | 183 (35) |
+
+The 3 crashes not loaded (2021–2023) happened off the cycling network: A42 motorway, Montée de
+la Rochette (`bicycle=no`). Warehouse total: 1 053 crashes, 177 severe; `dim_segment` 57 043
+segments, `dim_date` 2 922 days.
+
+## Results for 2025 (detail)
 
 | | |
 |---|---|
