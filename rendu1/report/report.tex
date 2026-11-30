@@ -1,0 +1,244 @@
+% =====================================================================
+% Cyclability Index of Lyon — Project 1 report (IF5OT7, INSA Lyon)
+% Build:  latexmk -pdf report.tex      (or: pdflatex report.tex, twice)
+% =====================================================================
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[scaled=0.95]{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage[a4paper,top=15mm,bottom=14mm,left=17mm,right=17mm]{geometry}
+\usepackage{microtype}
+\usepackage[table]{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,calc}
+\usepackage{tabularx,booktabs,array}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{tcolorbox}
+\usepackage{amsmath}
+\usepackage{hyperref}
+
+% ---------- palette (blue) ----------
+\definecolor{ink}{HTML}{1B2430}
+\definecolor{navy}{HTML}{14365D}
+\definecolor{blue}{HTML}{2A6BB0}
+\definecolor{sky}{HTML}{EAF2FB}
+\definecolor{mist}{HTML}{F5F8FC}
+\definecolor{rule}{HTML}{C9D6E6}
+\definecolor{muted}{HTML}{5B6675}
+\color{ink}
+\hypersetup{colorlinks,urlcolor=blue,linkcolor=blue}
+
+% ---------- spacing: airy but within 2 pages ----------
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\linespread{1.12}
+\titleformat{\section}{\large\bfseries\color{navy}}{\thesection}{0.6em}{}[{\color{blue}\titlerule[0.8pt]}]
+\titlespacing*{\section}{0pt}{11pt}{6pt}
+\setlist{itemsep=2pt,topsep=3pt,parsep=0pt,leftmargin=16pt}
+\renewcommand{\arraystretch}{1.28}
+\arrayrulecolor{rule}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\newtcolorbox{kpi}{equal height group=kpi,colback=sky,colframe=blue,boxrule=0.6pt,arc=2pt,
+  left=6pt,right=6pt,top=4pt,bottom=4pt,fontupper=\small}
+
+\begin{document}
+
+% =========================== PAGE 1 ==================================
+{\LARGE\bfseries\color{navy} Cyclability Index of Lyon}\\[3pt]
+{\color{muted}\small IF5OT7 Data Engineering \,·\, Project 1: Data Architecture \& Modelling \,·\, INSA Lyon 2026--27}
+
+\section{Business brief}
+
+\textbf{Objective.} Score every street segment of the Métropole de Lyon from 0 to 100 on how safe and practical it is to cycle.
+
+\textbf{Data artefact.} A segment-level \emph{bikeability index}: one row per OpenStreetMap road segment, enriched through spatial joins with cyclist crashes, the official cycle-lane inventory, slope, car traffic and access to Vélo'v, parking and pumps. Because the grain is the segment, the index rolls up to any area (arrondissement, commune, named street).
+
+\textbf{Stakeholders.} Primary: Métropole mobility planners (Plan Vélo, Voies Lyonnaises) deciding where to invest. Secondary: cyclists and residents choosing routes; associations such as La Ville à Vélo tracking progress.
+
+\vspace{2pt}
+\begin{minipage}[t]{0.32\textwidth}\begin{kpi}\textbf{\color{navy}KPI 1 · Weighted index}\\ Length-weighted mean index per area.\end{kpi}\end{minipage}\hfill
+\begin{minipage}[t]{0.32\textwidth}\begin{kpi}\textbf{\color{navy}KPI 2 · Separated share}\\ \% of street length separated from cars.\end{kpi}\end{minipage}\hfill
+\begin{minipage}[t]{0.32\textwidth}\begin{kpi}\textbf{\color{navy}KPI 3 · Severe crash density}\\ Severe cyclist crashes per km, by facility.\end{kpi}\end{minipage}
+
+\textbf{Business questions} (SQL in \texttt{sql/03\_queries.sql}):
+\begin{enumerate}
+  \item How bikeable is each arrondissement or commune, and how do they rank? \hfill{\color{muted}\small KPI 1}
+  \item What share of each area's streets is separated from cars, and what share has no facility? \hfill{\color{muted}\small KPI 2}
+  \item Are cyclists safer on separated tracks than on painted lanes or shared streets? \hfill{\color{muted}\small KPI 3}
+  \item Which segments should be upgraded first: low score but high Vélo'v demand?
+  \item Which busy roads ($\geq$ 10\,000 vehicles/day, 50 km/h) give bikes no separation?
+  \item Where are the steep climbs ($>$ 5\,\%) with no Vélo'v station nearby?
+  \item What is the most bikeable named street in each area?
+  \item How reliable is the index in each area (OSM vs Grand Lyon agreement, crash match rate)?
+\end{enumerate}
+
+\section{Datasets}
+{\small
+\begin{tabularx}{\textwidth}{@{}p{3.6cm}p{3.7cm}L@{}}
+\toprule
+\textbf{Dataset} & \textbf{Format · access} & \textbf{Content and role} \\
+\midrule
+\textbf{OpenStreetMap} (Geofabrik) & PBF · weekly download & $\gg$\,1\,000 road ways, 10+ tags. Backbone of the model: one segment per way. \\
+\textbf{BAAC crashes} (ONISR) & 4 CSV files \emph{per year} · yearly download & Caractéristiques, lieux, véhicules, usagers, linked by \texttt{Num\_Acc} and \texttt{id\_vehicule}; 11--18 columns each. 2019--2024 = 24 files. Cyclists = \texttt{catv} 01/80. \\
+\textbf{Cycle lanes} (Grand Lyon) & GeoJSON · WFS, monthly & $>$\,1\,000 line features. Official facility type per street. \\
+\textbf{Vélo'v} (GBFS) & JSON · REST API, 15 min & $\sim$400 stations $\times$ 96 polls/day. Availability and turnover. \\
+Parking, pumps, Criter, terrain & GeoJSON, CSV, GeoTIFF & Services nearby, car flow, slope (2023 model, 50\,cm). \\
+\bottomrule
+\end{tabularx}}
+
+{\small\color{muted} The sources share no identifier: they differ in model, access and update rate, and are joined only by geometry.}
+
+\section{Tooling by lifecycle stage}
+{\small
+\begin{tabularx}{\textwidth}{@{}p{3.6cm}>{\raggedright\arraybackslash}p{5.4cm}L@{}}
+\toprule
+\textbf{Stage} & \textbf{Tool} & \textbf{Why} \\
+\midrule
+Environment & Docker Compose & Reproducible stack, one command \\
+Ingestion, orchestration & Airflow + Python (requests, pyrosm, geopandas) & One DAG per source, own schedule, retries \\
+Landing & Raw file zone + MongoDB & GBFS snapshots kept as JSON documents \\
+Staging, production & PostgreSQL + PostGIS, rasterio & Spatial joins and the star schema in one engine \\
+Serving & SQL views, Jupyter, web map & Analyses read the SQL layer, never raw files \\
+\bottomrule
+\end{tabularx}}
+
+\newpage
+% =========================== PAGE 2 ==================================
+\section{Data architecture}
+
+\begin{center}
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\sffamily\footnotesize, >={Stealth[length=4.5pt]},
+  src/.style={draw=rule,fill=white,rounded corners=2pt,minimum width=3.5cm,minimum height=0.72cm,
+              text width=3.3cm,align=left,inner sep=3pt},
+  zone/.style={draw=blue,fill=sky,rounded corners=3pt,align=left,inner sep=6pt},
+  sub/.style={font=\sffamily\scriptsize,text=muted},
+  head/.style={font=\sffamily\small\bfseries,text=navy,anchor=west},
+  ar/.style={->,draw=muted,line width=0.7pt}]
+  \def\dy{0.9}
+  \node[head] at (0,0.45) {Sources};
+  \node[head] at (4.0,0.45) {Ingestion};
+  \node[head] at (7.1,0.45) {Landing};
+  \node[head] at (9.9,0.45) {Staging};
+  \node[head] at (13.0,0.45) {Production};
+  \node[head] at (15.9,0.45) {Serving};
+  \node[zone,anchor=north west,minimum width=2.7cm,minimum height=5.32cm] at (4.0,0) {};
+  \foreach \i/\t/\f/\d in {0/{OpenStreetMap (.pbf)}/{file · weekly}/{ingest\_osm},
+                           1/{BAAC · 4 CSV per year}/{file · yearly}/{ingest\_baac},
+                           2/{Lanes, parking, pumps}/{WFS API · monthly}/{ingest\_grandlyon},
+                           3/{Vélo'v GBFS}/{REST API · every 15 min}/{poll\_velov},
+                           4/{Criter car counts}/{file · yearly}/{ingest\_criter},
+                           5/{Terrain model 2023}/{file · once}/{ingest\_terrain}}{
+    \node[src,anchor=north west] (s\i) at (0,-\i*\dy) {\t\\[-1pt]{\scriptsize\color{muted}\f}};
+    \node[anchor=west,font=\sffamily\footnotesize] at (4.15,-\i*\dy-0.36) {\d};
+    \draw[ar] (s\i.east) -- (4.0,-\i*\dy-0.36);
+  }
+  \node[font=\sffamily\scriptsize,text=muted,anchor=south west] at (4.0,-5.75) {Airflow DAGs};
+  % landing
+  \node[zone,anchor=north west,minimum width=2.4cm,minimum height=3.0cm,text width=2.1cm] at (7.1,0)
+     {\textbf{Raw files}\\[3pt]{\scriptsize\color{muted}PBF, CSV, GeoJSON, TIFF\\ dated folders,\\ never modified}};
+  \node[zone,anchor=north west,minimum width=2.4cm,minimum height=2.0cm,text width=2.1cm] at (7.1,-3.32)
+     {\textbf{MongoDB}\\[3pt]{\scriptsize\color{muted}one JSON document\\ per GBFS poll}};
+  \draw[ar] (6.7,-1.5) -- (7.1,-1.5);
+  \draw[ar] (6.7,-4.3) -- (7.1,-4.3);
+  % staging
+  \node[zone,anchor=north west,minimum width=2.75cm,minimum height=5.32cm,text width=2.45cm] at (9.9,0)
+     {\textbf{PostGIS staging}\\[4pt]{\scriptsize\color{muted}
+      union yearly BAAC files\\[2pt] reproject to EPSG:2154\\[2pt] keep cyclist crashes\\[2pt] one facility taxonomy\\[2pt]
+      spatial matching\\ to segments\\[2pt] slope and Vélo'v stats}};
+  \draw[ar] (9.5,-1.5) -- (9.9,-1.5);
+  \draw[ar] (9.5,-4.3) -- (9.9,-4.3);
+  % production
+  \node[zone,anchor=north west,minimum width=2.5cm,minimum height=5.32cm,text width=2.2cm] at (13.0,0)
+     {\textbf{Star schema}\\[4pt]{\scriptsize\color{muted}1 fact table\\ 4 dimensions\\[4pt] rebuilt monthly,\\ one new period\\ per build}};
+  \draw[ar] (12.65,-2.66) -- (13.0,-2.66);
+  % serving
+  \node[zone,anchor=north west,minimum width=1.6cm,minimum height=5.32cm,text width=1.3cm] at (15.9,0)
+     {\textbf{SQL views}\\[8pt]\textbf{Jupyter}\\[8pt]\textbf{Web map}};
+  \draw[ar] (15.5,-2.66) -- (15.9,-2.66);
+  % DQ strip
+  \node[draw=blue,fill=mist,rounded corners=3pt,anchor=north west,minimum width=17.5cm,
+        text width=17.1cm,align=left,inner sep=6pt] at (0,-6.05)
+     {\textbf{\color{navy}Data-quality checks}\; {\scriptsize\color{muted}Airflow tasks · failing rows go to reject tables · whole stack runs in Docker Compose}\\[4pt]
+      {\scriptsize
+      \textbf{Null / range}: crash lat/long present and inside the Métropole (some crashes only give the commune)\qquad
+      \textbf{Integrity}: every \texttt{id\_vehicule} in \emph{usagers} exists in \emph{véhicules}\\[2pt]
+      \textbf{Uniqueness}: \texttt{Num\_Acc} unique per year\qquad
+      \textbf{Consistency}: Vélo'v bikes + docks $\leq$ capacity\qquad
+      \textbf{Match rate}: $\geq$ 90\,\% of cyclist crashes on a segment}};
+\end{tikzpicture}}
+\end{center}
+
+\section{Data model}
+
+\begin{center}
+\resizebox{0.86\textwidth}{!}{%
+\begin{tikzpicture}[font=\sffamily\footnotesize,
+  dim/.style={draw=blue,fill=sky,rounded corners=2pt,align=left,text width=3.9cm,inner sep=5pt},
+  fact/.style={draw=navy,fill=white,line width=1pt,rounded corners=2pt,align=left,text width=5.3cm,inner sep=6pt}]
+  \node[fact] (f) at (0,0) {{\color{navy}\textbf{fact\_segment\_bikeability}}\\[3pt]
+     \textbf{period\_key, segment\_key}\\ \textbf{area\_key, infra\_key}\\[3pt]
+     crash\_count, crash\_severe\_count, crash\_rate\_per\_km\\
+     avg\_gradient\_pct, max\_gradient\_pct\\ car\_daily\_flow\\
+     velov\_station\_count, avg\_bikes, avg\_docks\\ avg\_daily\_departures\\ bike\_parking\_spaces, pump\_count\\
+     sources\_agree, component scores s\_*\\[2pt] \textbf{bikeability\_index}};
+  \node[dim,anchor=east] (s) at ($(f.west)+(-1.1,1.25)$) {{\color{navy}\textbf{dim\_segment}} \hfill{\color{muted}SCD 2}\\[2pt]
+     osm\_way\_id, street\_name\\ highway\_class, surface\\ maxspeed, lit, oneway\\ length\_m, geom\\ valid\_from, valid\_to, is\_current};
+  \node[dim,anchor=east] (a) at ($(f.west)+(-1.1,-1.45)$) {{\color{navy}\textbf{dim\_area}} \hfill{\color{muted}SCD 1}\\[2pt]
+     insee\_code, area\_name\\ area\_type, geom};
+  \node[dim,anchor=west] (i) at ($(f.east)+(1.1,1.25)$) {{\color{navy}\textbf{dim\_infrastructure}} \hfill{\color{muted}static}\\[2pt]
+     infra\_code, labels\\ is\_separated, protection\_score\\ osm\_rule, grandlyon\_values};
+  \node[dim,anchor=west] (p) at ($(f.east)+(1.1,-1.45)$) {{\color{navy}\textbf{dim\_period}} \hfill{\color{muted}static}\\[2pt]
+     crash\_from, crash\_to\\ velov\_from, velov\_to\\ osm\_snapshot, built\_at};
+  \foreach \d in {s,a}{\draw[muted,line width=0.8pt] (\d.east) -- (f.west);}
+  \foreach \d in {i,p}{\draw[muted,line width=0.8pt] (\d.west) -- (f.east);}
+\end{tikzpicture}}
+\end{center}
+
+\begin{minipage}[t]{0.48\textwidth}
+\textbf{Grain.} One row is \textbf{one OSM road segment (version) for one analysis period}. Crashes from 2019--2024 are counted per segment, without their time; Vélo'v measures are averaged over the period's collection window.
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}
+\textbf{Index.} Components rescaled to 0--1, then\\[1pt]
+{\small $100\times(0.30\,s_\text{infra}+0.25\,s_\text{safety}+0.15\,s_\text{traffic}$\\ $\phantom{100\times(}{+}\,0.15\,s_\text{slope}+0.15\,s_\text{services})$}\\[1pt]
+{\small\color{muted}First proposal; tested by sensitivity analysis in Project 2.}
+\end{minipage}
+
+\vspace{4pt}
+{\small
+\begin{tabularx}{\textwidth}{@{}p{3.2cm}p{1.5cm}L@{}}
+\toprule
+\textbf{Dimension} & \textbf{SCD} & \textbf{Why} \\
+\midrule
+dim\_segment & Type 2 & Streets change (new lane, 30 km/h, resurfacing). Past index values must stay tied to the street as it was, so the effect of an upgrade can be measured. \\
+dim\_area & Type 1 & Communes and arrondissements rarely change, and only through corrections. Overwriting is enough. \\
+dim\_infrastructure & Static & Our own 7-type vocabulary; changing it means recomputing every index anyway. \\
+dim\_period & Static & Each build is an immutable record of the windows used. \\
+\bottomrule
+\end{tabularx}}
+
+\section{Data dictionary and demo queries}
+{\sloppy Both are in the repository: \texttt{docs/data\_dictionary.md} describes every table and column with its type, and \texttt{sql/03\_queries.sql} answers BQ1--BQ8 (tested on PostgreSQL + PostGIS with synthetic sample data). DDL: \texttt{sql/01\_schema.sql}.\par}
+
+\newpage
+% =========================== REFERENCES ==============================
+\section*{References}
+{\small
+\begin{enumerate}[leftmargin=18pt,itemsep=3pt]
+  \item ONISR, \emph{Bases de données annuelles des accidents corporels de la circulation routière, 2005--2024}, data.gouv.fr; and \emph{Description des bases de données annuelles}, 21 Oct. 2025.
+  \item Métropole de Lyon, \emph{Aménagements cyclables; Stations Vélo'v and real-time availability (GBFS); Parcs de stationnement vélos; Pompes à vélo; Comptage Criter; Modèle Numérique de Terrain 2023}, data.grandlyon.com, Licence Ouverte 2.0.
+  \item OpenStreetMap contributors, Rhône-Alpes extract, Geofabrik (ODbL).
+  \item La Ville à Vélo, \emph{Carte des accidents vélo}, carte.lavilleavelo.org/accidents.
+  \item MobilityData, \emph{General Bikeshare Feed Specification (GBFS)}.
+  \item R. Kimball and M. Ross, \emph{The Data Warehouse Toolkit}, 3rd ed., Wiley, 2013.
+\end{enumerate}}
+
+\section*{LLM disclosure}
+We used Claude (Anthropic) to research candidate open-data sources and to write this report. We came with the project design already in mind; Claude asked questions to understand it before writing.\\
+
+\end{document}

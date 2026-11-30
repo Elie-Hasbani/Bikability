@@ -11,11 +11,15 @@ BAAC_FIRST_YEAR       first BAAC vintage processed       (default: 2021)
 BAAC_LAST_YEAR        last BAAC vintage processed        (default: 2025)
 BAAC_YEAR             vintage of a single-year run       (default: BAAC_LAST_YEAR)
 OSM_PBF_FILE          .osm.pbf file name inside Data/Map (default: most recent *.osm.pbf)
+GRANDLYON_WFS_URL     Grand Lyon WFS endpoint (cycle lanes)
+VELOV_GBFS_URL        Vélo'v GBFS feed (station_status.json / station_information.json live next to it)
 
 Data folder layout
 ------------------
 Data/BAAC/       raw BAAC csv files (caract-YYYY.csv, lieux-YYYY.csv, vehicules-YYYY.csv, usagers-YYYY.csv)
 Data/Map/        regional OpenStreetMap extract (*.osm.pbf), never modified
+Data/GrandLyon/  raw WFS downloads, one dated GeoJSON per layer and run
+Data/Velov/      raw GBFS polls (status/YYYY-MM-DD.jsonl) and station snapshots
 Data/staging/    intermediate files written by the pipelines (safe to delete)
 Data/output/     final files (JSON, data-quality reports)
 """
@@ -43,6 +47,11 @@ GRAND_LYON_INSEE_REF = "69M"
 GRAND_LYON_NAME = "Métropole de Lyon"
 
 
+GRANDLYON_LAYERS = {
+    "lanes": "metropole-de-lyon:pvo_patrimoine_voirie.pvoamenagementcyclable",
+}
+
+
 def load_env_file(path: Path = PROJECT_ROOT / ".env") -> None:
     """Read KEY=VALUE lines of the project's .env file into os.environ.
 
@@ -66,6 +75,11 @@ def _env(name: str, default: str) -> str:
     """Environment variable, or `default` when it is unset or empty."""
     value = os.environ.get(name, "").strip()
     return value or default
+
+
+GRANDLYON_WFS_URL = _env("GRANDLYON_WFS_URL", "https://data.grandlyon.com/geoserver/metropole-de-lyon/ows")
+VELOV_GBFS_URL = _env("VELOV_GBFS_URL",
+                      "https://download.data.grandlyon.com/files/rdata/jcd_jcdecaux.jcdvelov/gbfs.json")
 
 
 def baac_years() -> list[int]:
@@ -159,6 +173,20 @@ class Settings:
     @property
     def baac_output_dir(self) -> Path:
         return self.output_dir / "baac"
+
+    @property
+    def grandlyon_raw_dir(self) -> Path:
+        return self.data_dir / "GrandLyon"
+
+    @property
+    def velov_raw_dir(self) -> Path:
+        return self.data_dir / "Velov"
+
+    def source_staging_dir(self, source: str) -> Path:
+        return self.staging_dir / source
+
+    def source_output_dir(self, source: str) -> Path:
+        return self.output_dir / source
 
     # ------------------------------------------------------------------ OSM extract
     @property

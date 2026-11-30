@@ -10,26 +10,35 @@ Implemented so far:
 |---|---|
 | OSM street reference | Reads the regional `.osm.pbf` (the street-name reference, never modified) and caches the Métropole de Lyon boundary and every bike-relevant street. |
 | BAAC road crashes | For every year 2021–2025: BAAC csv files → cyclist crashes of the Grand Lyon, attached to an OSM street, with the infrastructure where the crash happened (`infra_code`), quality-checked, exported as a JSON document grouped by OSM road name. |
-| Gold star schema (PostgreSQL) | Creates the star schema and loads `dim_date`, `dim_infrastructure`, `dim_segment` (SCD 2) and the crash measures of `fact_segment_bikeability`. |
+| Grand Lyon cycle lanes | Lanes from the Grand Lyon WFS in the `infra_code` vocabulary, matched to the OSM streets. |
+| Vélo'v | GBFS polled every 15 min (DAG `velov_poll`), daily statistics per station, stations matched to the streets within 300 m. |
+| Gold star schema (PostgreSQL) | Creates the star schema and loads `dim_date`, `dim_infrastructure`, `dim_segment` (SCD 2), the crash measures of `fact_segment_bikeability` and `fact_segment_velov`. |
 
-Every other task of the DAG (other sources, Vélo'v facts, Postgres bronze loads, dbt models and
-tests) is a placeholder (`EmptyOperator`) until it is implemented.
+Still placeholders (`EmptyOperator`): the downloads of the OSM extract and of the BAAC csv files
+(put in `Data/` by hand), bike parking, pumps, Criter counters, slopes, the index components of
+`fact_segment_bikeability` and the map export.
 
 ## Repository layout
 
 ```
 dags/bikeability_pipeline.py      Airflow DAG (real tasks + mocks)
+dags/velov_poll.py                Vélo'v polls (every 15 min) and station list (daily)
 src/bikeability/
   config.py                       paths and parameters (environment variables / DAG params)
   osm_reference.py                boundary + streets read from the .osm.pbf (shared by all sources)
   street_names.py                 normalisation and fuzzy comparison of French street names
   infrastructure.py               infra_code vocabulary + OSM tag rule
   io_utils.py                     atomic file writes
+  http.py                         JSON requests with retries
   baac/                           BAAC pipeline, one module per step (pipeline.py runs them)
+  grandlyon/                      Grand Lyon cycle lanes -> streets (pipeline.py runs them)
+  velov/                          Vélo'v GBFS polls -> station days -> streets
   warehouse/                      gold star schema: DDL (schema.py), one loader per table (load.py runs them)
+tests/                            pytest, synthetic sample data in tests/data/
 Data/
   BAAC/                           raw BAAC csv files, 4 per year 2021-2025 (caract, lieux, vehicules, usagers)
   Map/                            OpenStreetMap extract (rhone-alpes-YYMMDD.osm.pbf)
+  GrandLyon/, Velov/              raw downloads (generated, not in git)
   staging/                        intermediate files (generated, safe to delete)
   output/baac/                    final JSON, data-quality report (generated)
 Dockerfile, docker-compose.yml    the stack: Airflow 3.1 + OLAP warehouse (PostgreSQL 16) + pgAdmin
@@ -49,6 +58,9 @@ requirements.txt                  Python libraries (pinned to the Airflow 3.1.0 
 * **OpenStreetMap**: the Geofabrik Rhône-Alpes extract in `Data/Map/`
   (<https://download.geofabrik.de/europe/france/rhone-alpes-latest.osm.pbf>, ≈ 530 MB, not in git).
   The most recent `*.osm.pbf` of the folder is used unless `OSM_PBF_FILE` names another one.
+* **Grand Lyon** (data.grandlyon.com WFS, downloaded by the DAG): `metropole-de-lyon:pvo_patrimoine_voirie.pvoamenagementcyclable`
+  (cycle lanes, layer names in `config.GRANDLYON_LAYERS`).
+* **Vélo'v** (GBFS, downloaded by `velov_poll` / `velov_stations`): history only starts with the first poll.
 
 ## Quick start (Docker): everything to launch
 
@@ -120,7 +132,11 @@ pip install -r requirements.txt
 
 PYTHONPATH=src python -m bikeability.baac.pipeline                  # BAAC, every year 2021-2025
 PYTHONPATH=src python -m bikeability.baac.pipeline --year 2024      # one year (repeatable)
-PYTHONPATH=src python -m bikeability.warehouse.load                 # schema, dimensions, crashes 2021-2025
+PYTHONPATH=src python -m bikeability.grandlyon.pipeline             # Grand Lyon lanes -> streets
+PYTHONPATH=src python -m bikeability.velov.pipeline                 # Vélo'v polls -> station days -> streets
+PYTHONPATH=src python -m bikeability.velov.pipeline --step poll_status   # one poll
+PYTHONPATH=src python -m bikeability.warehouse.load                 # schema, dimensions, facts
+TEST_DWH=1 DWH_DB=bikeability_test PYTHONPATH=src pytest tests       # tests (the warehouse one needs a scratch database)
 ```
 
 The first run reads the `.osm.pbf` (≈ 100 s); later runs reuse the cache in `Data/staging/osm/`.
@@ -158,7 +174,7 @@ on the command line, `localhost:WAREHOUSE_PORT` with the `WAREHOUSE_*` login of 
 
 ## The Airflow DAG
 
-`bikeability_pipeline`, monthly, `catchup=False`, one active run at a time, 71 tasks. Solid boxes
+`bikeability_pipeline`, monthly, `catchup=False`, one active run at a time, 74 tasks. Solid boxes
 are implemented, dashed boxes are mocks. Each year 2021–2025 has its own task group `baac_<year>`:
 `check_files` fails when one of its 4 csv files is missing, which stops that year only (the run
 then ends failed, the other years are processed).
@@ -175,19 +191,30 @@ flowchart LR
   osm --> b2
   subgraph warehouse
     w0[create_schema] --> wd[load_dim_date] & wi[load_dim_infrastructure] & ws[load_dim_segment]
-    wd & ws --> wv[load_fact_velov]:::mock
+    wd & ws --> wv[load_fact_velov]
   end
   start --> w0
   osm --> ws
   wd & wi & ws --> wf
-  start --> gl[ingest_grandlyon_wfs]:::mock --> lgl[load_grandlyon]:::mock
-  start --> vv[export_velov_from_mongo]:::mock --> lvv[load_velov]:::mock --> cvv[check_velov_capacity]:::mock
-  start --> cr[ingest_criter]:::mock --> lcr[load_criter]:::mock
-  start --> te[ingest_terrain]:::mock --> lte[load_terrain]:::mock
-  cvv --> wv
-  wf & wv & lgl & lcr & lte --> s[dbt_run_silver]:::mock --> g[dbt_run_gold]:::mock --> t[dbt_test]:::mock
+  subgraph grandlyon
+    g0[stage_lanes] --> g1[match_lanes] --> g3[quality_checks]
+  end
+  subgraph velov
+    v0[station_days] --> v1[match_stations] --> v2[quality_checks]
+  end
+  start --> gl[ingest_grandlyon_wfs] --> g0
+  start --> iv[ingest_velov_stations] --> v0
+  osm --> g1 & v1
+  v2 --> wv
+  start --> is[ingest_grandlyon_services]:::mock & ic[ingest_criter]:::mock --> ls[load_services]:::mock
+  start --> it[ingest_terrain]:::mock --> lt[load_terrain]:::mock
+  wf & g3 & v2 & ls & lt & wd & wi & ws --> fi[load_fact_index]:::mock --> ex[export_map]:::mock
   classDef mock stroke-dasharray: 5 5
 ```
+
+The Vélo'v statuses come from a second DAG, `velov_poll` (every 15 minutes, one JSONL line per
+station and poll in `Data/Velov/status/`), and the station list from `velov_stations` (daily).
+`station_days` turns the polls of every complete day into one row per station and day.
 
 Steps pass data through Parquet files in `Data/staging/baac/<year>/`. Every file is written
 to a temporary name and then renamed, and a run of a given year overwrites the files of that
@@ -261,6 +288,20 @@ kept. In 2025 this concerns one crash (LANE / CONTRAFLOW → CONTRAFLOW).
 match rate ≥ 90 %, every crash has a road name. Reported only: dep-69 crashes without
 coordinates, birth years, crashes declared outside dep 69, street-name agreement BAAC/OSM, share
 of road names taken from OSM (≥ 95 %), `infra_code` coverage.
+
+## Tests
+
+`tests/` runs on synthetic data (`tests/data/`, no download needed). Inside the stack:
+
+```bash
+docker compose up -d
+docker compose exec -e TEST_DWH=1 -e DWH_HOST=warehouse -e DWH_PORT=5432 -e DWH_DB=bikeability_test \
+  -e DWH_USER=<WAREHOUSE_USER> -e DWH_PASSWORD=<WAREHOUSE_PASSWORD> airflow-scheduler \
+  bash -c "pip install -q pytest && python -m pytest -v -p no:cacheprovider /opt/airflow/tests"
+```
+
+The warehouse test creates and recreates the database `bikeability_test`, never `bikeability`.
+Without `TEST_DWH=1` it is skipped.
 
 ## Gold star schema (PostgreSQL)
 
@@ -353,10 +394,10 @@ erDiagram
 | Table | Content | Load |
 |---|---|---|
 | `dim_date` | one row per day, 2019-01-01 → 31 Dec of the current year: year, quarter, month (+ French name), ISO week, day of week (+ name), weekend, French public holidays | upsert |
-| `dim_infrastructure` | the 7 `infra_code` + `N/A` (key 0): labels, `is_separated`, `protection_score` (proposal), OSM rule; `grandlyon_values` left for the Grand Lyon ingestion | upsert, fixed keys |
+| `dim_infrastructure` | the 7 `infra_code` + `N/A` (key 0): labels, `is_separated`, `protection_score`, OSM rule, `grandlyon_values` (the Grand Lyon lane types mapped to the code) | upsert, fixed keys |
 | `dim_segment` | every street segment (OSM way) extracted for the Métropole de Lyon: name, highway class, ref, surface, maxspeed (km/h), lit, oneway, cycleway tags, bicycle access, `osm_infra_code` (OSM tag rule), length, WKT geometry | SCD 2 (below) |
 | `fact_segment_bikeability` | grain segment × day × infrastructure. Crash measures from the BAAC JSON; the other measures and index components stay empty until their sources are loaded | reset the year's crash measures, upsert, delete empty rows |
-| `fact_segment_velov` | grain segment × day: Vélo'v station count, average bikes and docks, daily departures | not loaded yet (Vélo'v ingestion) |
+| `fact_segment_velov` | grain segment × day: Vélo'v stations within 300 m, average bikes and docks, estimated daily departures | replace the days present in the staging |
 
 **`dim_segment` (SCD 2).** Snapshot date = date of the OSM extract (`rhone-alpes-261102` →
 2026-11-02). Tracked attributes (name, class, ref, surface, maxspeed, lit, oneway, cycleway,
@@ -379,6 +420,13 @@ motorway in 2021, Montée de la Rochette, tagged `bicycle=no`, in 2022 and 2023)
 in the task summary and log, and not loaded (1 crash per year in 2021–2023).
 `crash_severe_count` counts crashes with a cyclist killed or hospitalised; `crash_rate_per_km`
 = crashes / segment length, not additive (recompute it from sums when aggregating).
+
+**Grand Lyon lanes on the streets** (task `grandlyon.match_lanes`, file
+`Data/staging/grandlyon/segment_lanes.parquet`). A built lane is attached to an OSM street when it
+covers at least half of the street within 10 m and runs in the same direction (within 20°); with
+several lanes the most protective type wins. The file gives, per street, the Grand Lyon code, the
+OSM code and whether they agree. It is not in the warehouse yet: it feeds the infrastructure of
+the index rows (`load_fact_index`, placeholder).
 
 ## Output: `Data/output/baac/bike_crashes_grand_lyon_<year>.json`
 

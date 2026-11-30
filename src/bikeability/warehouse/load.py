@@ -1,6 +1,6 @@
 """Load the gold layer, step by step (Airflow) or end to end (command line).
 
-    PYTHONPATH=src python -m bikeability.warehouse.load                  # schema, dimensions, crashes 2021-2025
+    PYTHONPATH=src python -m bikeability.warehouse.load                  # schema, dimensions, facts
     PYTHONPATH=src python -m bikeability.warehouse.load --year 2025      # crashes of one year (repeatable)
     PYTHONPATH=src python -m bikeability.warehouse.load --step load_dim_segment
     PYTHONPATH=src python -m bikeability.warehouse.load --recreate       # drop and recreate the schema first
@@ -18,7 +18,7 @@ import time
 from typing import Any, Callable, Mapping
 
 from bikeability.config import Settings, baac_years
-from bikeability.warehouse import dim_date, dim_infrastructure, dim_segment, fact_crashes, schema
+from bikeability.warehouse import dim_date, dim_infrastructure, dim_segment, fact_crashes, fact_velov, schema
 from bikeability.warehouse.db import WarehouseSettings
 
 log = logging.getLogger(__name__)
@@ -31,6 +31,7 @@ STEPS: dict[str, Callable[[Settings, WarehouseSettings], dict]] = {
     "load_dim_infrastructure": dim_infrastructure.load,
     "load_dim_segment": dim_segment.load,
     "load_fact_crashes": fact_crashes.load,
+    "load_fact_velov": fact_velov.load,
 }
 
 

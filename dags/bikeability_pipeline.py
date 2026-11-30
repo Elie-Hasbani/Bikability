@@ -10,12 +10,15 @@ One DAG for the whole project (Airflow 3). Implemented so far:
   `Data/BAAC`; then cyclist crashes of the Grand Lyon, matched to OSM streets, with an
   `infra_code`, checked, exported to `Data/output/baac/bike_crashes_grand_lyon_<year>.json`
   (crashes grouped by OSM road name) and loaded into the warehouse (`load_fact_crashes`).
+* **grandlyon** - Grand Lyon cycle lanes (WFS) in the infra_code vocabulary, matched to the OSM streets.
+* **velov** - Vélo'v stations and the per-station day statistics of the polls written by the
+  `velov_poll` DAG (every 15 min), matched to the OSM streets.
 * **warehouse** - gold star schema in PostgreSQL (Airflow connection `bikeability_dwh`): `dim_date`,
-  `dim_infrastructure`, `dim_segment` (SCD 2).
+  `dim_infrastructure`, `dim_segment` (SCD 2), crash facts, Vélo'v facts.
 
 A year that fails does not stop the other years; the run then ends failed.
-Every other task is a placeholder (`EmptyOperator`) for the parts not built yet
-(other sources, Vélo'v facts, Postgres bronze loads, dbt models and tests).
+Still placeholders (`EmptyOperator`): the OSM and BAAC downloads (files added by hand), parking,
+pumps, Criter, slopes, the index and the map export.
 
 Re-running overwrites the files and the crash measures of each year: no duplicates.
 """
@@ -75,9 +78,8 @@ def warehouse_settings():
 
 
 def run_pipeline_step(step: str, runner: str = "baac", year: int | None = None, **context) -> dict:
-    """Run one step of bikeability.baac.pipeline (runner "baac") or of
-    bikeability.warehouse.load (runner "warehouse") with the params of this DAG run,
-    for `year` (yearly steps) or the default year (steps shared by every year)."""
+    """Run one step of the pipeline `runner` (baac, grandlyon, velov or warehouse) with the
+    params of this DAG run, for `year` (yearly steps) or the default year (steps shared by every year)."""
     params = dict(context["params"])
     if year is not None:
         params["year"] = year
@@ -86,13 +88,19 @@ def run_pipeline_step(step: str, runner: str = "baac", year: int | None = None, 
         from bikeability.warehouse.load import run_step
 
         return run_step(step, params, dwh=warehouse_settings())
-    from bikeability.baac.pipeline import run_step
+    if runner == "grandlyon":
+        from bikeability.grandlyon.pipeline import run_step
+    elif runner == "velov":
+        from bikeability.velov.pipeline import run_step
+    else:
+        from bikeability.baac.pipeline import run_step
 
     return run_step(step, params)
 
 
-def python_step(step: str, runner: str = "baac", year: int | None = None, **kwargs) -> PythonOperator:
-    return PythonOperator(task_id=step, python_callable=run_pipeline_step,
+def python_step(step: str, runner: str = "baac", year: int | None = None, task_id: str | None = None,
+                **kwargs) -> PythonOperator:
+    return PythonOperator(task_id=task_id or step, python_callable=run_pipeline_step,
                           op_kwargs={"step": step, "runner": runner, "year": year}, **kwargs)
 
 
@@ -130,36 +138,35 @@ with DAG(
         "force_osm_rebuild": Param(False, type="boolean",
                                    description="Rebuild the OSM reference layers even if the cache is valid."),
     },
-    tags=["bikeability", "baac", "osm"],
+    tags=["bikeability", "baac", "osm", "grandlyon", "velov"],
 ) as dag:
     start = EmptyOperator(task_id="start")
 
-    # ------------------------------------------------------------------ landing zone (mocks)
+    # ------------------------------------------------------------------ landing zone
     with TaskGroup("ingestion", tooltip="Download each source into the landing zone (Data/...)"):
         download_osm = placeholder("download_osm_pbf",
                                    "weekly download of the Geofabrik Rhône-Alpes extract into Data/Map")
         download_baac = placeholder("download_baac_csv",
                                     "yearly download of the 4 BAAC csv files (data.gouv.fr) into Data/BAAC")
-        ingest_grandlyon = placeholder("ingest_grandlyon_wfs",
-                                       "cycle lanes, bike parking and pumps from data.grandlyon.com (WFS)")
-        export_velov = placeholder("export_velov_from_mongo",
-                                   "Vélo'v GBFS snapshots stored in MongoDB by the 15-min poll_velov DAG")
+        ingest_grandlyon = python_step("download_layers", runner="grandlyon", task_id="ingest_grandlyon_wfs")
+        ingest_velov = python_step("download_stations", runner="velov", task_id="ingest_velov_stations")
+        ingest_services = placeholder("ingest_grandlyon_services", "bike parking and pumps from data.grandlyon.com (WFS)")
         ingest_criter = placeholder("ingest_criter", "yearly Criter car counts")
-        ingest_terrain = placeholder("ingest_terrain", "2023 terrain model (slopes), loaded once")
+        ingest_terrain = placeholder("ingest_terrain", "elevations of the streets (slopes)")
 
-    # ------------------------------------------------------------------ OSM street reference (real)
+    # ------------------------------------------------------------------ OSM street reference
     build_osm_reference = python_step("build_osm_reference")
 
-    # ------------------------------------------------------------------ gold star schema in Postgres (real)
+    # ------------------------------------------------------------------ gold star schema in Postgres
     with TaskGroup("warehouse", tooltip="Gold star schema (PostgreSQL): schema and dimensions"):
         create_schema = python_step("create_schema", runner="warehouse")
         dimensions = [python_step(step, runner="warehouse") for step in WAREHOUSE_DIMENSIONS]
         load_dim_segment = dimensions[-1]
-        load_fact_velov = placeholder("load_fact_velov", "Vélo'v measures per segment and day -> fact_segment_velov")
+        load_fact_velov = python_step("load_fact_velov", runner="warehouse")
         create_schema >> dimensions
         [dimensions[0], load_dim_segment] >> load_fact_velov  # dim_date + dim_segment (no infrastructure)
 
-    # ------------------------------------------------------------------ BAAC, one group per year (real)
+    # ------------------------------------------------------------------ BAAC, one group per year
     load_fact_crashes = []
     for year in YEARS:
         with TaskGroup(f"baac_{year}", tooltip=f"BAAC {year}: csv -> cyclist crashes -> JSON -> warehouse"):
@@ -173,30 +180,35 @@ with DAG(
         dimensions >> load_year
         load_fact_crashes.append(load_year)
 
-    # ------------------------------------------------------------------ Postgres bronze (mocks)
-    with TaskGroup("bronze", tooltip="Load each source into the Postgres bronze schema (Python)"):
-        load_grandlyon = placeholder("load_grandlyon", "cycle lanes, parking, pumps -> bronze")
-        load_velov = placeholder("load_velov", "Vélo'v snapshots -> bronze.velov_status")
-        check_velov = placeholder("check_velov_capacity", "data quality: bikes + docks <= capacity")
-        load_criter = placeholder("load_criter", "Criter counts -> bronze")
-        load_terrain = placeholder("load_terrain", "slope per segment -> bronze")
-        load_velov >> check_velov
+    # ------------------------------------------------------------------ other sources -> staging
+    with TaskGroup("grandlyon", tooltip="Cycle lanes -> OSM streets"):
+        grandlyon = [python_step(step, runner="grandlyon") for step in ("stage_lanes", "match_lanes", "quality_checks")]
+        for upstream, downstream in zip(grandlyon, grandlyon[1:]):
+            upstream >> downstream
 
-    # ------------------------------------------------------------------ dbt silver / gold (mocks)
-    with TaskGroup("dbt", tooltip="dbt models: silver (clean) then gold (star schema) and tests"):
-        dbt_silver = placeholder("dbt_run_silver", "dbt run --select silver")
-        dbt_gold = placeholder("dbt_run_gold", "dbt run --select gold (gradients, traffic, services, "
-                                               "index components of fact_segment_bikeability)")
-        dbt_test = placeholder("dbt_test", "dbt test")
-        dbt_silver >> dbt_gold >> dbt_test
+    with TaskGroup("velov", tooltip="Vélo'v polls -> station days -> OSM streets"):
+        velov = [python_step(step, runner="velov") for step in ("station_days", "match_stations", "quality_checks")]
+        for upstream, downstream in zip(velov, velov[1:]):
+            upstream >> downstream
+
+    load_services = placeholder("load_services", "parking, pumps and Criter flows of every OSM street")
+    load_terrain = placeholder("load_terrain", "average and max gradient of every OSM street")
+
+    # ------------------------------------------------------------------ index (mocks)
+    load_fact_index = placeholder("load_fact_index", "index components and bikeability_index of every segment "
+                                                     "(infra from staging/grandlyon/segment_lanes.parquet)")
+    export_map = placeholder("export_map", "files of the web map")
+    load_fact_index >> export_map
 
     # ------------------------------------------------------------------ dependencies
-    start >> [download_osm, download_baac, ingest_grandlyon, export_velov, ingest_criter, ingest_terrain,
-              create_schema]
+    start >> [download_osm, download_baac, ingest_grandlyon, ingest_velov, ingest_services, ingest_criter,
+              ingest_terrain, create_schema]
     download_osm >> build_osm_reference >> load_dim_segment
-    ingest_grandlyon >> load_grandlyon
-    export_velov >> load_velov
-    check_velov >> load_fact_velov
-    ingest_criter >> load_criter
+    ingest_grandlyon >> grandlyon[0]
+    build_osm_reference >> [grandlyon[1], velov[1]]
+    [ingest_services, ingest_criter] >> load_services
     ingest_terrain >> load_terrain
-    [*load_fact_crashes, load_fact_velov, load_grandlyon, load_criter, load_terrain] >> dbt_silver
+    ingest_velov >> velov[0]
+    velov[-1] >> load_fact_velov
+    dimensions >> load_fact_index
+    [*load_fact_crashes, grandlyon[-1], velov[-1], load_services, load_terrain] >> load_fact_index
