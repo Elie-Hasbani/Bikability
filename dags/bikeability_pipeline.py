@@ -118,8 +118,8 @@ with DAG(
     with TaskGroup("ingestion", tooltip="Download each source into the landing zone (Data/...)"):
         download_osm = placeholder("download_osm_pbf",
                                    "weekly download of the Geofabrik Rhône-Alpes extract into Data/Map")
-        download_baac = placeholder("download_baac_csv",
-                                    "yearly download of the 4 BAAC csv files (data.gouv.fr) into Data/BAAC")
+        # The 4 BAAC csv files of every year, from data.gouv.fr into Data/BAAC (only missing/changed ones).
+        download_baac = python_step("download_csv", task_id="download_baac_csv")
         ingest_grandlyon = python_step("download_layers", runner="grandlyon", task_id="ingest_grandlyon_wfs")
         ingest_velov = python_step("download_stations", runner="velov", task_id="ingest_velov_stations")
         ingest_services = placeholder("ingest_grandlyon_services", "bike parking and pumps from data.grandlyon.com (WFS)")

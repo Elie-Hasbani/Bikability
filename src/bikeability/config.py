@@ -51,6 +51,9 @@ def _env(name: str, default: str) -> str:
     return value or default
 
 
+# data.gouv.fr API record of the ONISR dataset "Bases de données annuelles des accidents corporels".
+BAAC_DATASET_URL = _env("BAAC_DATASET_URL",
+                        "https://www.data.gouv.fr/api/1/datasets/53698f4ca3a729239d2036df/")
 GRANDLYON_WFS_URL = _env("GRANDLYON_WFS_URL", "https://data.grandlyon.com/geoserver/metropole-de-lyon/ows")
 VELOV_GBFS_URL = _env("VELOV_GBFS_URL",
                       "https://download.data.grandlyon.com/files/rdata/jcd_jcdecaux.jcdvelov/gbfs.json")

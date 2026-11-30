@@ -15,8 +15,8 @@ Implemented so far:
 | Bronze layer (PostgreSQL, Python) | Copies the staged files of each source into the `bronze` schema: OSM segments per extract, crashes per BAAC year, Vélo'v station days, Grand Lyon lanes. |
 | Silver and gold layers (dbt) | `dbt build`, the last task of the DAG: silver views, the segment history (dbt snapshot, SCD 2), the gold star schema `dim_date`, `dim_infrastructure`, `dim_segment`, `fact_segment_bikeability` (crash measures) and `fact_segment_velov`, then 80 tests. |
 
-Still placeholders (`EmptyOperator`): the downloads of the OSM extract and of the BAAC csv files
-(put in `Data/` by hand), bike parking, pumps, Criter counters and slopes. The index itself is
+Still placeholders (`EmptyOperator`): the download of the OSM extract (put in `Data/Map` by
+hand), bike parking, pumps, Criter counters and slopes. The index itself is
 not computed yet (next dbt model).
 
 ## Repository layout
@@ -52,11 +52,15 @@ requirements.txt                  Python libraries (pinned to the Airflow 3.1.0 
 ## Input data
 
 * **BAAC** (ONISR, data.gouv.fr, "Bases de données annuelles des accidents corporels de la
-  circulation routière"): for each year 2021–2025, the 4 csv files in `Data/BAAC/`:
+  circulation routière"), **downloaded by the DAG** (task `ingestion.download_baac_csv`, or
+  `python -m bikeability.baac.pipeline --step download_csv`): for each year 2021–2025, the 4 csv
+  files in `Data/BAAC/`:
   `caract-YYYY.csv` (named `carcteristiques-YYYY.csv` in 2021 and 2022), `lieux-YYYY.csv`,
   `vehicules-YYYY.csv`, `usagers-YYYY.csv` (not the `vehicules-immatricule-*` files). The DAG
   processes every year from `BAAC_FIRST_YEAR` to `BAAC_LAST_YEAR`; a year whose 4 files are not
-  all present fails (task `check_files`), the other years still run.
+  all present fails (task `check_files`), the other years still run. The download reads the
+  dataset through the data.gouv.fr API (`BAAC_DATASET_URL`), only fetches files that are missing
+  or whose SHA-1 / size changed, and fails if a year of the range is not published.
 * **OpenStreetMap**: the Geofabrik Rhône-Alpes extract in `Data/Map/`
   (<https://download.geofabrik.de/europe/france/rhone-alpes-latest.osm.pbf>, ≈ 530 MB, not in git).
   The most recent `*.osm.pbf` of the folder is used unless `OSM_PBF_FILE` names another one.
@@ -146,7 +150,7 @@ then ends failed, the other years are processed).
 ```mermaid
 flowchart LR
   start --> dl_osm[download_osm_pbf]:::mock --> osm[build_osm_reference]
-  start --> dl_baac[download_baac_csv]:::mock --> c0
+  start --> dl_baac[download_baac_csv] --> c0
   subgraph year["baac_YYYY — one group per year 2021…2025"]
     c0[check_files] --> b1[ingest_csv] --> b2[filter_grand_lyon] --> b3[filter_bikes] --> b4[merge_tables]
     b4 --> b5[match_osm_streets] --> b6[assign_infra_code] --> b7[quality_checks] --> b8[export_json]
