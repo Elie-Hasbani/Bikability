@@ -82,7 +82,8 @@ src/bikeability/
   grandlyon/                      Grand Lyon cycle lanes -> streets (pipeline.py runs them)
   velov/                          Vélo'v GBFS polls (MongoDB, store.py) -> station days -> streets
   warehouse/                      bronze.py (bronze tables), dbt.py (runs dbt), seeds.py, load.py (command line)
-dbt/                              dbt project: silver and gold models, snapshot, seeds, tests
+dbt/                              dbt project: silver and gold models, snapshot, seeds, tests, analyses
+screenshots/                      dbt lineage graphs shown in this README
 tests/                            pytest, synthetic sample data in tests/data/
 Data/
   BAAC/                           raw BAAC csv files, 4 per year 2021-2025 (caract, lieux, vehicules, usagers)
@@ -378,13 +379,16 @@ PYTHONPATH=src python -m bikeability.warehouse.seeds                     # rewri
 
 In the Docker image dbt runs from its own virtualenv (`DBT_BIN`), and `dbt/profiles.yml` reads
 the login from the `DWH_*` variables, which the task sets from the Airflow connection
-`bikeability_dwh`. Lineage graph and documentation of the dbt project:
+`bikeability_dwh`. Documentation site of the dbt project (models, columns, tests, lineage):
 
 ```bash
-docker compose exec airflow-scheduler bash -c \
-  '$DBT_BIN docs generate --project-dir /opt/airflow/dbt --profiles-dir /opt/airflow/dbt'
-# then open the generated site (dbt/target/) with `dbt docs serve`
+docker compose exec -e DWH_HOST=warehouse -e DWH_PORT=5432 -e DWH_USER=<WAREHOUSE_USER> \
+  -e DWH_PASSWORD=<WAREHOUSE_PASSWORD> airflow-scheduler bash -c \
+  'cd /opt/airflow/dbt && $DBT_BIN docs generate --profiles-dir .'
+python -m http.server 8081 --directory dbt/target     # then open http://localhost:8081
 ```
+
+Layers of the dbt project (bronze tables are dbt sources):
 
 ```mermaid
 flowchart LR
@@ -424,6 +428,16 @@ flowchart LR
   sv & dd & ds --> fv
   ds & di & fb & fv & sg --> si2
 ```
+
+**dbt lineage graph** (from `dbt docs`), data models only: bronze sources in green, then seeds,
+silver views, the segment snapshot, the gold dimensions and facts and `segment_index`.
+
+![dbt lineage graph, models](screenshots/dbt_lineage_models.png)
+
+The whole dbt DAG, with the singular tests (`assert_*`, `warn_*`) and the analyses (`bq*`, the
+Project 1 queries) downstream of the models they read:
+
+![dbt lineage graph, models, tests and analyses](screenshots/dbt_lineage_full.png)
 
 Changes from the Project 1 model: `dim_period` is replaced by `dim_date` (grain: the day),
 `dim_area` is dropped, the Vélo'v measures move to their own fact table, which has no
