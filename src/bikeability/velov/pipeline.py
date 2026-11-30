@@ -1,9 +1,3 @@
-"""Run the Vélo'v pipeline.
-
-    PYTHONPATH=src python -m bikeability.velov.pipeline --step poll_status
-    PYTHONPATH=src python -m bikeability.velov.pipeline            # stations, station days, matching, checks
-"""
-
 from __future__ import annotations
 
 import argparse

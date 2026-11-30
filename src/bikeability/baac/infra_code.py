@@ -1,22 +1,3 @@
-"""Step 6 - infrastructure on which each crash happened (``infra_code``).
-
-BAAC rules, evaluated in this order on the lieux row of the crash street and on the
-manoeuvre of the bike (first rule that applies wins):
-
-==  =====================================  ===============================================
-1   situ = 5 (sur piste cyclable)          LANE if vosp = 2 (bande cyclable), else TRACK
-2   manv = 7 / 8 (dans le couloir bus)     BUS_LANE
-3   manv = 5 (contresens) and circ = 1     CONTRAFLOW
-4   infra = 6 (zone piétonne)              SHARED_PATH
-5   vosp = 1 / 2 / 3                       TRACK / LANE / BUS_LANE (reserved lane on the street)
-6   vosp = 0 (no reserved lane)            CALM_STREET if vma <= 30, MIXED_TRAFFIC if vma > 30
-==  =====================================  ===============================================
-
-When BAAC is not conclusive (vosp not filled in, or no speed limit), the tags of the
-matched OSM way are used (``infra_source = OSM``) unless the fallback is disabled;
-otherwise ``infra_code = N/A``. ``infra_rule`` records the rule that fired.
-"""
-
 from __future__ import annotations
 
 import logging

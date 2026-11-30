@@ -1,9 +1,3 @@
-"""Run the Grand Lyon pipeline, step by step (Airflow) or end to end (command line).
-
-    PYTHONPATH=src python -m bikeability.grandlyon.pipeline
-    PYTHONPATH=src python -m bikeability.grandlyon.pipeline --step match_lanes
-"""
-
 from __future__ import annotations
 
 import argparse

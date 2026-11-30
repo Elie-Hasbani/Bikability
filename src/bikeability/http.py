@@ -1,5 +1,3 @@
-"""HTTP calls to the open-data APIs, with retries."""
-
 from __future__ import annotations
 
 import time

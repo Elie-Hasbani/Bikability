@@ -1,13 +1,3 @@
-"""Vélo'v polls -> one row per station and day.
-
-Departures are estimated: a drop in the number of bikes between two polls counts as that many
-departures. A rental and a return between two polls cancel out and rebalancing trucks look like
-rentals, so it undercounts busy stations. Pairs of polls more than MAX_GAP_MIN apart are skipped
-and the count is scaled to 24 h of observation. Readings of a closed station (neither renting
-nor returning) are left out. last_reported is kept but not used: the Vélo'v feed does not update it
-when the bike count changes.
-"""
-
 from __future__ import annotations
 
 import json

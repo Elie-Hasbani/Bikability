@@ -1,4 +1,3 @@
-# Apache Airflow 3.1 image + the Python libraries of the bikeability pipelines.
 FROM apache/airflow:3.1.0
 
 # Keep in sync with the FROM tag (the 3.1.0 image ships Python 3.12).

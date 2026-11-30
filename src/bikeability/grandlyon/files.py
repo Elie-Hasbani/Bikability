@@ -1,5 +1,3 @@
-"""Locations of the Grand Lyon files."""
-
 from __future__ import annotations
 
 from datetime import date

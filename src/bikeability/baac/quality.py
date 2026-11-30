@@ -1,10 +1,3 @@
-"""Step 7 - data-quality checks.
-
-Every check is recorded in Data/output/baac/bike_crashes_grand_lyon_<year>_quality.json.
-Checks of severity "error" stop the pipeline (the csv is not exported) when they
-fail; "warning" checks are only reported.
-"""
-
 from __future__ import annotations
 
 import logging

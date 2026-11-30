@@ -1,19 +1,3 @@
-"""Connection to the PostgreSQL warehouse.
-
-In Airflow the settings come from the Airflow Connection ``bikeability_dwh``
-(type Postgres; Schema = database name; Extra ``{"dwh_schema": "gold"}``), see
-:meth:`WarehouseSettings.from_airflow_connection`. On the command line they come from
-environment variables (the project's .env file or the shell):
-
-DWH_HOST      default localhost
-DWH_PORT      default WAREHOUSE_PORT (port of the project's warehouse container), else 5434
-DWH_DB        default WAREHOUSE_DB, else bikeability (created on first use)
-DWH_SCHEMA    default WAREHOUSE_SCHEMA, else gold
-DWH_USER      default WAREHOUSE_USER (required)
-DWH_PASSWORD  default WAREHOUSE_PASSWORD (required)
-DWH_ADMIN_DB  default postgres (database used to create DWH_DB)
-"""
-
 from __future__ import annotations
 
 import io

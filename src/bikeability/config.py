@@ -1,29 +1,3 @@
-"""Project settings.
-
-Every path and tunable value comes from environment variables (with defaults that
-work on a laptop), and can be overridden per run (Airflow DAG params or CLI flags).
-No path or credential is hard-coded anywhere else in the code base.
-
-Environment variables
----------------------
-BIKEABILITY_DATA_DIR  root of the data folder           (default: <repo>/Data)
-BAAC_FIRST_YEAR       first BAAC vintage processed       (default: 2021)
-BAAC_LAST_YEAR        last BAAC vintage processed        (default: 2025)
-BAAC_YEAR             vintage of a single-year run       (default: BAAC_LAST_YEAR)
-OSM_PBF_FILE          .osm.pbf file name inside Data/Map (default: most recent *.osm.pbf)
-GRANDLYON_WFS_URL     Grand Lyon WFS endpoint (cycle lanes)
-VELOV_GBFS_URL        Vélo'v GBFS feed (station_status.json / station_information.json live next to it)
-
-Data folder layout
-------------------
-Data/BAAC/       raw BAAC csv files (caract-YYYY.csv, lieux-YYYY.csv, vehicules-YYYY.csv, usagers-YYYY.csv)
-Data/Map/        regional OpenStreetMap extract (*.osm.pbf), never modified
-Data/GrandLyon/  raw WFS downloads, one dated GeoJSON per layer and run
-Data/Velov/      raw GBFS polls (status/YYYY-MM-DD.jsonl) and station snapshots
-Data/staging/    intermediate files written by the pipelines (safe to delete)
-Data/output/     final files (JSON, data-quality reports)
-"""
-
 from __future__ import annotations
 
 import os

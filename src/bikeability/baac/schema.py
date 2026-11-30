@@ -1,11 +1,3 @@
-"""BAAC file layout, column types and code lists.
-
-Reference: ONISR, "Description des bases de données annuelles des accidents corporels
-de la circulation routière, années 2005 à 2025" (Data/BAAC documentation).
-Columns are renamed to lower-case snake case; ``Num_Acc`` becomes ``num_acc`` and
-``long`` becomes ``lon``. Every other column keeps its official BAAC name.
-"""
-
 from __future__ import annotations
 
 TABLES = ("caract", "lieux", "vehicules", "usagers")

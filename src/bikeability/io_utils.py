@@ -1,5 +1,3 @@
-"""Small file helpers shared by the pipelines (atomic writes keep re-runs idempotent)."""
-
 from __future__ import annotations
 
 import json

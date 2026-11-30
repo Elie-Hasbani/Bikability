@@ -1,34 +1,3 @@
-"""Step 5 - attach every crash to an OpenStreetMap street.
-
-Distances are computed in Lambert-93 (metres). Two things are produced per crash.
-
-1. The OSM **segment** (``osm_way_id``), used later to count crashes per segment:
-
-   * not at an intersection (``int == 1``): the nearest way within
-     ``max_snap_distance_m``. If that way carries another street name than the
-     crash address while a way named like the address lies within the intersection
-     radius, the named one is taken instead (``nearest_name_corrected``);
-   * at an intersection (``int != 1``): every way within a circle of
-     ``intersection_radius_m`` (15 m) is a candidate and the one whose name is the
-     most similar to the address wins (``intersection_name``). Without a convincing
-     name, the nearest way of the circle is taken (``intersection_nearest``), then
-     the nearest one within ``max_snap_distance_m`` (``nearest_fallback``).
-
-2. The **road name** (``road_name``). OSM names are the normalised reference, so the
-   name always comes from the .osm.pbf when possible (``road_name_source``):
-
-   ``osm_matched_way``     the name of the segment itself;
-   ``osm_address_street``  the segment has no name (cycle track, slip road...): the OSM
-                           way named like the crash address within ``name_search_radius_m``;
-   ``osm_nearest_street``  else the nearest named OSM street (not a service road)
-                           within ``max_snap_distance_m``;
-   ``baac_adr`` / ``baac_voie``  only when no OSM name can be found: the BAAC address
-                           (house number removed), else the road name of ``lieux``.
-
-The address of a crash is ``adr``; when it is empty, the road names of the ``lieux``
-table (``voies_baac``) are used instead.
-"""
-
 from __future__ import annotations
 
 import logging

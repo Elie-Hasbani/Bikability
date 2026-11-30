@@ -1,23 +1,3 @@
-"""dim_segment - OSM street segments of the Métropole de Lyon, slowly changing (type 2).
-
-Source: the street layer extracted from the .osm.pbf (bikeability.osm_reference),
-one segment per OSM way. The extract date (from the file name) is the snapshot date.
-
-Tracked attributes (type 2, a change creates a new version): street_name,
-highway_class, ref, surface, maxspeed, lit, oneway, cycleway, bicycle, osm_infra_code.
-Geometry and length are overwritten on the current version (type 1).
-
-Load of a snapshot S, in one transaction:
-
-1. current versions whose tracked attributes changed are closed (valid_to = S - 1);
-2. current versions whose way is no longer in the extract are closed the same way;
-3. a new version (valid_from = S, valid_to = 9999-12-31) is inserted for new and changed ways.
-
-The very first load uses valid_from = 1900-01-01 ("valid since before our first
-snapshot") so that older facts (e.g. 2025 crashes) find their segment. Re-loading the
-same snapshot changes nothing; an older snapshot than the latest loaded is refused.
-"""
-
 from __future__ import annotations
 
 import hashlib

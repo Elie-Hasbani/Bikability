@@ -1,6 +1,6 @@
 # Testing the bikeability pipelines
 
-Instructions for whoever runs the tests (a person or Claude Code). Repository root = the folder
+Instructions for running the tests. Repository root = the folder
 holding `docker-compose.yml`; branch `bikeability`.
 
 Scope of the branch (Person B): Grand Lyon cycle lanes and Vélo'v, on top of Elie's OSM + BAAC

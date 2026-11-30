@@ -1,13 +1,3 @@
-"""Cycling-infrastructure vocabulary (``infra_code``) shared by every data source.
-
-Seven types, from the most to the least protective for cyclists, plus ``N/A`` when
-the infrastructure cannot be determined. The same codes are meant to be used for
-crashes (BAAC), OSM segments and the Grand Lyon cycle-lane inventory, so that crash
-counts can be related to the length of each type of infrastructure (KPI 3).
-
-This module also holds the OpenStreetMap rule (tags of a way -> infra_code).
-"""
-
 from __future__ import annotations
 
 import re

@@ -1,15 +1,3 @@
-"""fact_segment_velov - Vélo'v measures per segment and day.
-
-For every street with Vélo'v stations within 300 m (bikeability.velov.matching), and every day
-those stations were polled:
-
-velov_station_count   stations polled that day
-avg_bikes, avg_docks  bikes / free docks available on average, summed over those stations
-avg_daily_departures  estimated rentals of the day, summed over those stations
-
-Idempotent: the rows of the days found in the polls are replaced.
-"""
-
 from __future__ import annotations
 
 import logging

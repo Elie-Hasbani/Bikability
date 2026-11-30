@@ -1,10 +1,3 @@
-"""dim_infrastructure - the infra_code vocabulary of bikeability.infrastructure (static).
-
-Surrogate keys are fixed (N/A = 0, then 1..7 in the order of INFRA_TYPES), so they
-never change between loads. grandlyon_values lists the Grand Lyon cycle-lane types mapped
-to each code (bikeability.grandlyon.lanes).
-"""
-
 from __future__ import annotations
 
 import logging

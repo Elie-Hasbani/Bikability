@@ -1,25 +1,3 @@
-"""Step 8 - write the final JSON document to Data/output/baac/.
-
-``bike_crashes_grand_lyon_<year>.json`` groups the cyclist crashes by road (the
-OpenStreetMap street name, see :mod:`bikeability.baac.street_matching`)::
-
-    {
-      "Accidents": {
-        "Avenue du Point du Jour": [
-          {"num_acc": "202500024511", "infra_code": "LANE", "date": "2025-06-26"},
-          {"num_acc": "202500024732", "infra_code": "LANE", "date": "2025-11-18"}
-        ],
-        ...
-      }
-    }
-
-One document per crash (``num_acc``), with the crash-level ``infra_code`` and the date.
-The road name is the link with the warehouse (dim_segment.street_name, compared after
-normalisation). Roads are sorted by name, crashes by date then num_acc. The file is
-replaced atomically, so re-running the same year never duplicates entries. Every other
-column stays available in the staging file 06_cyclists_infra.parquet.
-"""
-
 from __future__ import annotations
 
 import logging

@@ -1,15 +1,3 @@
-"""DDL of the gold layer (star schema). Every statement is idempotent (IF NOT EXISTS).
-
-Changes from the Project 1 model:
-
-* dim_period is replaced by dim_date, at the grain of the day;
-* dim_area is dropped (no longer used);
-* the Vélo'v measures move to their own fact table, fact_segment_velov, which has
-  no infrastructure dimension.
-
-PostGIS is not installed in the container: geometries are stored as WKT text (EPSG:4326).
-"""
-
 from __future__ import annotations
 
 import logging

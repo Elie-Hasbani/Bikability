@@ -1,30 +1,3 @@
-"""Crash measures of fact_segment_bikeability, from the BAAC JSON document.
-
-Source: Data/output/baac/bike_crashes_grand_lyon_<year>.json
-({"Accidents": {road name: [{num_acc, infra_code, date}, ...]}}).
-
-The link between a crash and the warehouse is the **street name**: the road name of
-the JSON and dim_segment.street_name are compared after normalisation (case, accents,
-punctuation: bikeability.street_names.normalise). A street is made of several segments
-(OSM ways): the crash goes to the segment of its street, valid on the crash date (SCD 2),
-that is the nearest to the crash location.
-
-The JSON carries neither the crash location nor the severity: both are looked up by
-num_acc in the staging file of the same pipeline run (06_cyclists_infra.parquet),
-after checking that road, date and infra_code agree with the JSON.
-
-Grain: one segment x one day x one infrastructure. Measures: crash_count,
-crash_severe_count (a cyclist killed or hospitalised), crash_rate_per_km
-(crash_count / segment length; not additive).
-
-A crash whose street is not in dim_segment (it happened off the cycling network: a
-motorway, a street with bicycle=no; or OSM has no name for it) cannot be attached to a
-segment: it is reported in the summary and the log, not loaded.
-
-Idempotent: the crash measures of the year are reset, then re-inserted; rows left
-without any measure are deleted. Other measures of the table are never touched.
-"""
-
 from __future__ import annotations
 
 import json

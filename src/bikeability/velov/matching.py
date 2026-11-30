@@ -1,5 +1,3 @@
-"""Vélo'v stations within RADIUS_M of every OSM street."""
-
 from __future__ import annotations
 
 import logging

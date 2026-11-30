@@ -1,5 +1,3 @@
-"""Data-quality checks of the Vélo'v polls (Data/output/velov/velov_quality.json)."""
-
 from __future__ import annotations
 
 from datetime import datetime, timezone

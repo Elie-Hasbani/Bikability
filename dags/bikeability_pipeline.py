@@ -1,28 +1,3 @@
-"""
-# Bikeability index of Lyon - main pipeline
-
-One DAG for the whole project (Airflow 3). Implemented so far:
-
-* **build_osm_reference** - Métropole de Lyon boundary + bike-relevant streets read from
-  the regional `.osm.pbf` (the street-name reference, never modified), cached in `Data/staging/osm/`.
-* **baac_<year>** - one task group per BAAC year, 2021 to 2025 (`BAAC_FIRST_YEAR` /
-  `BAAC_LAST_YEAR`): `check_files` fails if one of the 4 csv files of the year is missing in
-  `Data/BAAC`; then cyclist crashes of the Grand Lyon, matched to OSM streets, with an
-  `infra_code`, checked, exported to `Data/output/baac/bike_crashes_grand_lyon_<year>.json`
-  (crashes grouped by OSM road name) and loaded into the warehouse (`load_fact_crashes`).
-* **grandlyon** - Grand Lyon cycle lanes (WFS) in the infra_code vocabulary, matched to the OSM streets.
-* **velov** - Vélo'v stations and the per-station day statistics of the polls written by the
-  `velov_poll` DAG (every 15 min), matched to the OSM streets.
-* **warehouse** - gold star schema in PostgreSQL (Airflow connection `bikeability_dwh`): `dim_date`,
-  `dim_infrastructure`, `dim_segment` (SCD 2), crash facts, Vélo'v facts.
-
-A year that fails does not stop the other years; the run then ends failed.
-Still placeholders (`EmptyOperator`): the OSM and BAAC downloads (files added by hand), parking,
-pumps, Criter, slopes, the index and the map export.
-
-Re-running overwrites the files and the crash measures of each year: no duplicates.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -112,7 +87,6 @@ def placeholder(task_id: str, what: str) -> EmptyOperator:
 with DAG(
     dag_id="bikeability_pipeline",
     description="Bikeability index of Lyon: ingestion, BAAC cyclist crashes, bronze/silver/gold",
-    doc_md=__doc__,
     schedule="@monthly",
     start_date=pendulum.datetime(2026, 11, 1, tz="Europe/Paris"),
     catchup=False,

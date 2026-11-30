@@ -1,17 +1,3 @@
-"""Steps 2 to 4 - keep Grand Lyon cyclist crashes and merge the four BAAC tables.
-
-2. filter_grand_lyon  crashes whose (lat, long) fall inside the Métropole de Lyon
-                      polygon (from OSM). Crashes of the Rhône (dep 69) without usable
-                      coordinates are written to the rejects file.
-3. filter_bikes       crashes involving at least one bicycle (catv 01) or e-bike (catv 80)
-4. merge_tables       one row per cyclist (driver or passenger of a bike) with the useful
-                      columns of caract, lieux, vehicules and usagers.
-
-``lieux`` holds one row per road of the crash location (two rows at a crossroads).
-The row kept is the one whose ``voie`` best matches the crash address ``adr``;
-all the road names are kept in ``voies_baac``.
-"""
-
 from __future__ import annotations
 
 import logging

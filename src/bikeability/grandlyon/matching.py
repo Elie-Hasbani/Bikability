@@ -1,11 +1,3 @@
-"""Step 3 - attach the built Grand Lyon lanes to the OSM streets.
-
-A lane matches a street when the street lies at least MIN_COVERAGE of its length within
-BUFFER_M of the lane and both run in the same direction (within MAX_ANGLE_DEG). When several
-lanes match a street, the most protective infra_code wins. sources_agree compares it with
-the code read from the OSM tags (dim_segment.osm_infra_code).
-"""
-
 from __future__ import annotations
 
 import logging

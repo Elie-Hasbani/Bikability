@@ -1,9 +1,3 @@
-"""Locations of the files written by the BAAC pipeline (one place to change them).
-
-Staging files live in Data/staging/baac/<year>/ and are overwritten by every run of
-the same year, so re-running the pipeline never duplicates data.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path

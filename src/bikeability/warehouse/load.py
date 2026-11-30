@@ -1,13 +1,3 @@
-"""Load the gold layer, step by step (Airflow) or end to end (command line).
-
-    PYTHONPATH=src python -m bikeability.warehouse.load                  # schema, dimensions, facts
-    PYTHONPATH=src python -m bikeability.warehouse.load --year 2025      # crashes of one year (repeatable)
-    PYTHONPATH=src python -m bikeability.warehouse.load --step load_dim_segment
-    PYTHONPATH=src python -m bikeability.warehouse.load --recreate       # drop and recreate the schema first
-
-Connection settings: DWH_* / WAREHOUSE_* environment variables (see bikeability.warehouse.db).
-"""
-
 from __future__ import annotations
 
 import argparse

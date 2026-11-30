@@ -1,10 +1,3 @@
-"""Step 2 - Grand Lyon cycle lanes in the infra_code vocabulary.
-
-Only built lanes (validite = "Validé") are matched to streets; lanes still in project are
-kept in the file with is_built = false. "Goulotte ou rampe" (a wheel ramp along stairs)
-is not a place to ride and is dropped.
-"""
-
 from __future__ import annotations
 
 import logging

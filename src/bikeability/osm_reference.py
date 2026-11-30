@@ -1,19 +1,3 @@
-"""OpenStreetMap reference layers shared by every data-collection step.
-
-The regional extract ``Data/Map/*.osm.pbf`` (Geofabrik, Rhône-Alpes) is the single
-reference for street names and is never modified. It is read with GDAL's OSM driver
-(through pyogrio) and two small derived layers are cached in
-``Data/staging/osm/<extract>/``:
-
-* ``grand_lyon_boundary.geojson`` - polygon of the Métropole de Lyon (OSM relation
-  ``boundary=administrative``, ``admin_level=6``, ``ref:INSEE=69M``);
-* ``streets.parquet`` - every bike-relevant ``highway`` way that touches the
-  Métropole (GeoParquet, WGS84), with the tags useful for cycling.
-
-The cache is reused while the .pbf file is unchanged (same name, size and mtime) and
-rebuilt automatically otherwise, so re-running a pipeline is cheap and idempotent.
-"""
-
 from __future__ import annotations
 
 import json

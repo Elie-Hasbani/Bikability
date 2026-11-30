@@ -1,17 +1,3 @@
-"""Run the BAAC pipeline, step by step (Airflow) or end to end (command line).
-
-Every year from BAAC_FIRST_YEAR to BAAC_LAST_YEAR (2021-2025) is processed. A year
-whose 4 csv files are not all in Data/BAAC fails at its first step (check_files);
-the other years still run, and the command ends with an error.
-
-Command line, from the repository root::
-
-    PYTHONPATH=src python -m bikeability.baac.pipeline                     # every year 2021-2025
-    PYTHONPATH=src python -m bikeability.baac.pipeline --year 2024         # one year (repeatable)
-    PYTHONPATH=src python -m bikeability.baac.pipeline --year 2024 --step match_osm_streets
-    PYTHONPATH=src python -m bikeability.baac.pipeline --list
-"""
-
 from __future__ import annotations
 
 import argparse

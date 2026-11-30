@@ -1,16 +1,3 @@
-"""Step 1 - read the four yearly BAAC csv files and store them typed.
-
-Quirks of the official files handled here:
-
-* ``;`` separator, every value quoted, decimal commas ("45,764043");
-* identifiers with non-breaking-space thousand separators ("155 975 242");
-* a line break inside a header cell (``"id_vehicule\\n"`` in vehicules-2025.csv);
-* padded codes (" -1"), "N/A" placeholders, file names and header aliases that
-  change from one vintage to the next.
-
-Output: Data/staging/baac/<year>/01_<table>.parquet (whole of France, nothing filtered).
-"""
-
 from __future__ import annotations
 
 import logging

@@ -1,10 +1,3 @@
-"""dim_date - one row per day, with French calendar attributes and public holidays.
-
-Range: 1 January of DATE_DIM_START_YEAR (default 2019, first BAAC vintage supported)
-to 31 December of the latest of the current year and BAAC_LAST_YEAR.
-Re-running upserts the same rows (idempotent).
-"""
-
 from __future__ import annotations
 
 import logging

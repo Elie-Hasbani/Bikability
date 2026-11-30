@@ -1,8 +1,3 @@
-"""Step 4 - data-quality checks of the Grand Lyon lanes.
-
-Written to Data/output/grandlyon/grandlyon_quality.json. A failed "error" check stops the DAG.
-"""
-
 from __future__ import annotations
 
 import logging

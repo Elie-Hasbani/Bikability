@@ -1,5 +1,3 @@
-"""Poll the Vélo'v GBFS feed. Raw answers are kept as received."""
-
 from __future__ import annotations
 
 import json

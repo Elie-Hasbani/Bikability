@@ -1,5 +1,3 @@
-"""Step 1 - download the Grand Lyon layers (WFS 2.0, GeoJSON, WGS84) into Data/GrandLyon."""
-
 from __future__ import annotations
 
 import json

@@ -1,22 +1,3 @@
-"""Normalisation and fuzzy comparison of French street names.
-
-The same street is written in many ways:
-
-* BAAC ``adr``  : "65 Avenue du Professeur Paul Santy", "RD 312 - Route de Givors"
-* BAAC ``voie`` : "PROFESSEUR PAUL SANTY (DU) (AV)", "JAURES JEAN  BD", "RD383 2.321 A 3.750"
-* OSM ``name``  : "Avenue du Professeur Paul Santy"; OSM ``ref``: "D 383"
-
-Every name is reduced to a :class:`StreetName`:
-
-* ``kind``    canonical street type (rue, avenue, boulevard, quai, ...), or None;
-* ``core``    distinctive words, lower-case, accent-free, without articles;
-* ``numbers`` numbers of numbered roads (RD 383 -> "383", A46S -> "46", M7 -> "7").
-
-Two names are compared on their cores with RapidFuzz token ratios (word order does
-not matter: "JAURES JEAN" == "Jean Jaurès"), with a penalty when both street types
-are known and differ, and a strong score when they share a road number.
-"""
-
 from __future__ import annotations
 
 import re
