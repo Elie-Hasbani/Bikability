@@ -1,0 +1,158 @@
+version: 2
+
+models:
+  - name: dim_date
+    description: Calendar, one row per day (date_key = YYYYMMDD), with French public holidays.
+    columns:
+      - name: date_key
+        description: YYYYMMDD as an integer.
+        data_tests: [unique, not_null]
+      - name: full_date
+        data_tests: [unique, not_null]
+      - name: day_of_week
+        description: ISO day of week, 1 = Monday.
+        data_tests:
+          - accepted_values:
+              values: [1, 2, 3, 4, 5, 6, 7]
+              quote: false
+      - name: is_public_holiday
+        data_tests: [not_null]
+
+  - name: dim_infrastructure
+    description: Cycling infrastructure vocabulary shared by the BAAC, OSM and Grand Lyon sources.
+    columns:
+      - name: infra_key
+        data_tests: [unique, not_null]
+      - name: infra_code
+        data_tests:
+          - unique
+          - not_null
+          - accepted_values:
+              values: ["N/A", "TRACK", "SHARED_PATH", "LANE", "BUS_LANE", "CONTRAFLOW", "CALM_STREET", "MIXED_TRAFFIC"]
+      - name: protection_score
+        description: 0 (no protection) to 1 (separated track); null for N/A.
+      - name: grandlyon_values
+        description: Grand Lyon lane types (typeamenagement) mapped to this code.
+
+  - name: dim_segment
+    description: >
+      OSM street segments of the Métropole de Lyon, SCD type 2 (from snap_segments): a new version
+      when a tracked attribute changes in a newer OSM extract. Facts point to the version valid on
+      their date.
+    columns:
+      - name: segment_key
+        description: Surrogate key of one version (hash of the snapshot row id).
+        data_tests: [unique, not_null]
+      - name: osm_way_id
+        data_tests: [not_null]
+      - name: osm_infra_code
+        data_tests:
+          - relationships:
+              to: ref('dim_infrastructure')
+              field: infra_code
+      - name: length_m
+        data_tests: [not_null]
+      - name: valid_from
+        data_tests: [not_null]
+      - name: valid_to
+        data_tests: [not_null]
+      - name: is_current
+        data_tests: [not_null]
+
+  - name: fact_segment_bikeability
+    description: >
+      Grain: one segment x one day x one infrastructure type. Crash measures from BAAC
+      (crash_rate_per_km is not additive). Index components will be added by a later model.
+    columns:
+      - name: date_key
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_key
+      - name: segment_key
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_segment')
+              field: segment_key
+      - name: infra_key
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_infrastructure')
+              field: infra_key
+      - name: crash_year
+        description: BAAC year; the unit replaced by an incremental build.
+        data_tests: [not_null]
+      - name: crash_count
+        data_tests: [not_null]
+      - name: crash_severe_count
+        description: Crashes with a cyclist killed or hospitalised.
+        data_tests: [not_null]
+
+  - name: fact_segment_velov
+    description: "Grain: one segment x one day. Vélo'v measures of the stations within 300 m of the segment."
+    columns:
+      - name: date_key
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_key
+      - name: segment_key
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_segment')
+              field: segment_key
+      - name: velov_station_count
+        data_tests: [not_null]
+      - name: avg_daily_departures
+        description: Estimated departures per day (sum over the stations), scaled to 24 h of polls.
+
+  - name: segment_index
+    description: >
+      Bikeability index, one row per current street segment, computed from the facts and the
+      dimensions over their whole time window (not stored in the facts, whose grain is the day).
+      Five parts scored 0-1 (infrastructure, safety, traffic exposure, Vélo'v services, surface),
+      weighted by the var index_weights; bikeability_index = 100 x weighted mean. Car counts,
+      slope, parking and pumps are not loaded yet and are not part of the index.
+    columns:
+      - name: segment_key
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              to: ref('dim_segment')
+              field: segment_key
+      - name: osm_way_id
+        data_tests: [unique, not_null]
+      - name: infra_code
+        description: Grand Lyon type where its lane covers at least half of the street, else the OSM type.
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_infrastructure')
+              field: infra_code
+      - name: infra_source
+        data_tests:
+          - accepted_values:
+              values: ["grandlyon", "osm"]
+      - name: maxspeed_used
+        description: Tagged speed limit, or the median tagged limit of the same road type.
+      - name: crash_density_per_km
+        description: (crashes + 2 x severe crashes) per km, BAAC years loaded, minimum length 100 m.
+      - name: s_infra
+        description: Protection score of the infrastructure, blended with the Grand Lyon lane by its coverage.
+      - name: s_safety
+        description: exp(-crash_density_per_km / safety_reference_density).
+      - name: s_traffic
+        description: 1 on car-free ways and separated facilities, else from the speed limit (20 -> 1 ... >70 -> 0).
+      - name: s_services
+        description: Vélo'v stations within 300 m, capped at 3, divided by 3.
+      - name: s_surface
+        description: Smooth paved 1, cobbles / compacted 0.5, unpaved 0.2; untagged roads 1, untagged paths 0.5.
+      - name: bikeability_index
+        description: 0 (hard to ride) to 100 (easy).
+        data_tests: [not_null]

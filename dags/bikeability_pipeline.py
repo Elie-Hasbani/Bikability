@@ -34,8 +34,6 @@ BAAC_STEPS = (
 )
 
 
-WAREHOUSE_DIMENSIONS = ("load_dim_date", "load_dim_infrastructure", "load_dim_segment")
-
 
 def warehouse_settings():
     """Warehouse connection: the Airflow Connection DWH_CONN_ID (default "bikeability_dwh")
@@ -120,8 +118,8 @@ with DAG(
     with TaskGroup("ingestion", tooltip="Download each source into the landing zone (Data/...)"):
         download_osm = placeholder("download_osm_pbf",
                                    "weekly download of the Geofabrik Rhône-Alpes extract into Data/Map")
-        download_baac = placeholder("download_baac_csv",
-                                    "yearly download of the 4 BAAC csv files (data.gouv.fr) into Data/BAAC")
+        # The 4 BAAC csv files of every year, from data.gouv.fr into Data/BAAC (only missing/changed ones).
+        download_baac = python_step("download_csv", task_id="download_baac_csv")
         ingest_grandlyon = python_step("download_layers", runner="grandlyon", task_id="ingest_grandlyon_wfs")
         ingest_velov = python_step("download_stations", runner="velov", task_id="ingest_velov_stations")
         ingest_services = placeholder("ingest_grandlyon_services", "bike parking and pumps from data.grandlyon.com (WFS)")
@@ -131,58 +129,60 @@ with DAG(
     # ------------------------------------------------------------------ OSM street reference
     build_osm_reference = python_step("build_osm_reference")
 
-    # ------------------------------------------------------------------ gold star schema in Postgres
-    with TaskGroup("warehouse", tooltip="Gold star schema (PostgreSQL): schema and dimensions"):
-        create_schema = python_step("create_schema", runner="warehouse")
-        dimensions = [python_step(step, runner="warehouse") for step in WAREHOUSE_DIMENSIONS]
-        load_dim_segment = dimensions[-1]
-        load_fact_velov = python_step("load_fact_velov", runner="warehouse")
-        create_schema >> dimensions
-        [dimensions[0], load_dim_segment] >> load_fact_velov  # dim_date + dim_segment (no infrastructure)
+    # ------------------------------------------------------------------ bronze layer in Postgres (Python)
+    with TaskGroup("bronze", tooltip="Bronze tables in PostgreSQL, loaded from the staged files"):
+        create_bronze = python_step("create_bronze", runner="warehouse")
+        load_bronze_segments = python_step("load_bronze_segments", runner="warehouse")
+        # MongoDB (Vélo'v landing store) -> bronze, one row per station and poll
+        export_velov_polls = python_step("load_bronze_velov_polls", runner="warehouse",
+                                         task_id="export_velov_polls_mongo")
+        create_bronze >> [load_bronze_segments, export_velov_polls]
 
     # ------------------------------------------------------------------ BAAC, one group per year
-    load_fact_crashes = []
+    load_bronze_crashes = []
     for year in YEARS:
-        with TaskGroup(f"baac_{year}", tooltip=f"BAAC {year}: csv -> cyclist crashes -> JSON -> warehouse"):
+        with TaskGroup(f"baac_{year}", tooltip=f"BAAC {year}: csv -> cyclist crashes -> JSON -> bronze"):
             tasks = [python_step(step, year=year) for step in BAAC_STEPS]
-            tasks.append(python_step("load_fact_crashes", runner="warehouse", year=year))
+            tasks.append(python_step("load_bronze_crashes", runner="warehouse", year=year))
             for upstream, downstream in zip(tasks, tasks[1:]):
                 upstream >> downstream
         check_files, filter_grand_lyon, load_year = tasks[0], tasks[BAAC_STEPS.index("filter_grand_lyon")], tasks[-1]
         download_baac >> check_files
         build_osm_reference >> filter_grand_lyon
-        dimensions >> load_year
-        load_fact_crashes.append(load_year)
+        create_bronze >> load_year
+        load_bronze_crashes.append(load_year)
 
     # ------------------------------------------------------------------ other sources -> staging
     with TaskGroup("grandlyon", tooltip="Cycle lanes -> OSM streets"):
         grandlyon = [python_step(step, runner="grandlyon") for step in ("stage_lanes", "match_lanes", "quality_checks")]
+        grandlyon.append(python_step("load_bronze_grandlyon", runner="warehouse"))
         for upstream, downstream in zip(grandlyon, grandlyon[1:]):
             upstream >> downstream
 
     with TaskGroup("velov", tooltip="Vélo'v polls -> station days -> OSM streets"):
         velov = [python_step(step, runner="velov") for step in ("station_days", "match_stations", "quality_checks")]
+        velov.append(python_step("load_bronze_velov", runner="warehouse"))
         for upstream, downstream in zip(velov, velov[1:]):
             upstream >> downstream
 
     load_services = placeholder("load_services", "parking, pumps and Criter flows of every OSM street")
     load_terrain = placeholder("load_terrain", "average and max gradient of every OSM street")
 
-    # ------------------------------------------------------------------ index (mocks)
-    load_fact_index = placeholder("load_fact_index", "index components and bikeability_index of every segment "
-                                                     "(infra from staging/grandlyon/segment_lanes.parquet)")
-    export_map = placeholder("export_map", "files of the web map")
-    load_fact_index >> export_map
+    # ------------------------------------------------------------------ silver + gold with dbt (last task)
+    # dbt build: seeds, silver views, the segment snapshot (SCD 2), gold dimensions and facts,
+    # then every dbt test. A failing test fails the task.
+    dbt_build = python_step("dbt_build", runner="warehouse")
 
     # ------------------------------------------------------------------ dependencies
     start >> [download_osm, download_baac, ingest_grandlyon, ingest_velov, ingest_services, ingest_criter,
-              ingest_terrain, create_schema]
-    download_osm >> build_osm_reference >> load_dim_segment
+              ingest_terrain, create_bronze]
+    download_osm >> build_osm_reference >> load_bronze_segments
     ingest_grandlyon >> grandlyon[0]
     build_osm_reference >> [grandlyon[1], velov[1]]
     [ingest_services, ingest_criter] >> load_services
     ingest_terrain >> load_terrain
     ingest_velov >> velov[0]
-    velov[-1] >> load_fact_velov
-    dimensions >> load_fact_index
-    [*load_fact_crashes, grandlyon[-1], velov[-1], load_services, load_terrain] >> load_fact_index
+    create_bronze >> [grandlyon[-1], velov[-1]]
+    velov[0] >> export_velov_polls  # after station_days read the polls (dbt test compares both)
+    [load_bronze_segments, export_velov_polls, *load_bronze_crashes, grandlyon[-1], velov[-1], load_services,
+     load_terrain] >> dbt_build

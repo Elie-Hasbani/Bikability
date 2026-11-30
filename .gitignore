@@ -21,3 +21,8 @@ Data/output/grandlyon/
 Data/output/velov/
 *.bundle
 tests/RESULTS.md
+
+# dbt build output
+dbt/target/
+dbt/dbt_packages/
+dbt/.user.yml

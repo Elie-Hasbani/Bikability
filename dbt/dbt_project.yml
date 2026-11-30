@@ -1,0 +1,58 @@
+name: bikeability
+version: "1.0.0"
+config-version: 2
+profile: bikeability
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+snapshot-paths: ["snapshots"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+analysis-paths: ["analyses"]
+target-path: "target"
+clean-targets: ["target", "logs"]
+
+flags:
+  send_anonymous_usage_stats: false
+  partial_parse: false  # always a full parse (about 1 s): no stale state between runs
+
+vars:
+  # first year of dim_date; the last one is the current year or the latest BAAC year
+  date_start_year: 2019
+  # bikeability index (gold.segment_index): weight of each part (renormalised to sum 1)
+  index_weights:
+    infra: 0.35
+    safety: 0.25
+    traffic: 0.20
+    services: 0.10
+    surface: 0.10
+  # weighted crashes per km (crash = 1, severe crash = 3) over the BAAC years at which
+  # the safety score falls to 1/e (0.37)
+  safety_reference_density: 10
+
+seeds:
+  bikeability:
+    +schema: silver
+    infrastructure_types:
+      +column_types:
+        infra_key: smallint
+        infra_code: text
+        label_fr: text
+        label_en: text
+        is_separated: boolean
+        protection_score: numeric(3,2)
+        osm_rule: text
+        grandlyon_values: text
+    french_public_holidays:
+      +column_types:
+        holiday_date: date
+        holiday_name: text
+
+models:
+  bikeability:
+    silver:
+      +schema: silver
+      +materialized: view
+    gold:
+      +schema: gold
+      +materialized: table

@@ -31,7 +31,11 @@ def text(value) -> str | None:
 
 
 def parse_status_line(line: str) -> list[dict]:
-    record = json.loads(line)
+    return parse_status_record(json.loads(line))
+
+
+def parse_status_record(record: dict) -> list[dict]:
+    """One row per installed station of a poll ({polled_at, payload}, from MongoDB or a JSONL line)."""
     polled_at = timestamp(record["polled_at"])
     rows = []
     for s in record["payload"].get("data", {}).get("stations", []):
@@ -45,12 +49,20 @@ def parse_status_line(line: str) -> list[dict]:
     return rows
 
 
-def read_polls(settings: Settings) -> pd.DataFrame:
+def read_polls(settings: Settings, since: datetime | None = None) -> pd.DataFrame:
+    """Every station reading of the polls (after `since` when given): from MongoDB when
+    MONGO_URI is set, else from the JSONL files of Data/Velov/status."""
     rows = []
-    for path in sorted((settings.velov_raw_dir / "status").glob("*.jsonl")):
-        for line in path.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                rows += parse_status_line(line)
+    if settings.mongo_uri:
+        from bikeability.velov import store
+
+        for record in store.iter_polls(settings, since):
+            rows += parse_status_record(record)
+    else:
+        for path in sorted((settings.velov_raw_dir / "status").glob("*.jsonl")):
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    rows += parse_status_line(line)
     polls = pd.DataFrame(rows, columns=["station_id", "polled_at", "last_reported", "bikes", "docks",
                                         "is_renting", "is_returning"])
     if polls.empty:
@@ -58,6 +70,8 @@ def read_polls(settings: Settings) -> pd.DataFrame:
     polls["polled_at"] = pd.to_datetime(polls["polled_at"], utc=True)
     polls["last_reported"] = pd.to_datetime(polls["last_reported"], utc=True)
     polls["is_closed"] = polls["is_renting"].isin([False, 0]) & polls["is_returning"].isin([False, 0])
+    if since is not None:
+        polls = polls[polls["polled_at"] > pd.Timestamp(since)]
     return polls.drop_duplicates(["station_id", "polled_at"]).sort_values(["station_id", "polled_at"])
 
 

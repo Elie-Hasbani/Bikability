@@ -1,0 +1,73 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: >
+      Raw layer, loaded by the Airflow DAG (Python, bikeability.warehouse.bronze) from the staged
+      files of each source. One table per source and grain; each load replaces the slice it owns
+      (an OSM snapshot, a BAAC year, Vélo'v days), so re-running a load never duplicates rows.
+    schema: bronze
+    tables:
+      - name: osm_segments
+        description: OSM street segments (one OSM way), one row per way and per OSM extract (snapshot date).
+        columns:
+          - name: osm_snapshot
+            description: Date of the Geofabrik extract (from the -YYMMDD file name).
+            data_tests: [not_null]
+          - name: osm_way_id
+            data_tests: [not_null]
+          - name: osm_infra_code
+            description: Cycling infrastructure deduced from the OSM tags (see bikeability.infrastructure).
+          - name: geom_wkt
+            description: LINESTRING in EPSG:4326.
+
+      - name: baac_crashes
+        description: >
+          Cyclist crashes of the BAAC files inside the Métropole, one row per crash, with the OSM way
+          of the nearest segment of their street (null when the street is not in the OSM layer).
+        columns:
+          - name: num_acc
+            description: BAAC crash identifier.
+            data_tests: [unique, not_null]
+          - name: crash_year
+            data_tests: [not_null]
+          - name: crash_date
+            data_tests: [not_null]
+          - name: infra_code
+            description: Infrastructure at the crash location (BAAC fields, OSM fallback).
+            data_tests: [not_null]
+          - name: distance_m
+            description: Distance from the crash to the segment it is attached to.
+
+      - name: velov_status_readings
+        description: >
+          Vélo'v GBFS polls exported from the MongoDB landing store (one document per poll, nested
+          array of stations), flattened to one row per station and poll. Incremental export.
+        columns:
+          - name: station_id
+            data_tests: [not_null]
+          - name: polled_at
+            data_tests: [not_null]
+          - name: bikes
+            data_tests: [not_null]
+
+      - name: velov_station_days
+        description: Vélo'v statistics per station and day, computed from the GBFS polls of the velov_poll DAG.
+        columns:
+          - name: station_id
+            data_tests: [not_null]
+          - name: day
+            data_tests: [not_null]
+          - name: daily_departures
+            description: Estimated departures, scaled to 24 h of observation.
+
+      - name: velov_station_segments
+        description: OSM ways within 300 m of each Vélo'v station of the current station list.
+
+      - name: grandlyon_segment_lanes
+        description: >
+          Grand Lyon cycle lanes (WFS) matched to the OSM streets: the most protective lane type
+          along each way and whether it agrees with the OSM tags.
+        columns:
+          - name: osm_way_id
+            data_tests: [unique, not_null]

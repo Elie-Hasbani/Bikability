@@ -1,0 +1,14 @@
+snapshots:
+  - name: snap_segments
+    description: >
+      History of the OSM street segments (SCD type 2). Each dbt build compares the latest OSM
+      extract with the current versions: a way whose tracked attributes changed gets a new
+      version, a way that disappeared is closed. Geometry and length are not tracked (type 1,
+      overwritten in dim_segment).
+    relation: ref('stg_osm_segments')
+    config:
+      schema: snapshots
+      unique_key: osm_way_id
+      strategy: check
+      check_cols: [street_name, highway_class, ref, surface, maxspeed, lit, oneway, cycleway, bicycle, osm_infra_code]
+      hard_deletes: invalidate
