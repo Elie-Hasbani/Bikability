@@ -314,24 +314,27 @@ disappear are closed the same way. Geometry and length are overwritten (type 1).
 starts at 1900-01-01 so that older facts find their segment; re-loading the same extract changes
 nothing and an older extract is refused (all checked on a test schema).
 
-**Crash facts.** The JSON gives `num_acc`, road, segment (`osm_way_id`), `infra_code` and date;
-the severity is looked up by `num_acc` in the staging file of the same run (the load stops if
-road, segment, date or `infra_code` disagree). The segment version is the one valid on the crash date.
+**Crash facts.** The JSON gives `num_acc`, road, `infra_code` and date. The link with the
+warehouse is the street name: the JSON road and `dim_segment.street_name` are compared after
+normalisation (case, accents, punctuation). A street has several segments: the crash goes to the
+segment of its street, valid on the crash date (SCD 2), nearest to the crash location. The
+location and the severity are not in the JSON: they are looked up by `num_acc` in the staging
+file of the same run (the load stops if road, date or `infra_code` disagree, or if a street has
+no segment). In 2025 the median distance crash → segment is 2.4 m; 3 crashes are far from their
+address street (66, 185 and 391 m: the BAAC position is far from the street named in the address).
 `crash_severe_count` counts crashes with a cyclist killed or hospitalised; `crash_rate_per_km`
 = crashes / segment length, not additive (recompute it from sums when aggregating).
 
 ## Output: `Data/output/baac/bike_crashes_grand_lyon_<year>.json`
 
-Cyclist crashes grouped by road (`road_name`, the OSM street name). Each road starts with the
-list of its OSM ways, then one document per crash:
+Cyclist crashes grouped by road (`road_name`, the OSM street name), one document per crash:
 
 ```json
 {
   "Accidents": {
     "Avenue du Point du Jour": [
-      {"osm_way_id": [1823140, 242393319, 242393725, 673978063, 803758650, 1572184565, 1572184566]},
-      {"num_acc": "202500024511", "osm_way_id": 1823140, "infra_code": "LANE", "date": "2025-06-26"},
-      {"num_acc": "202500024732", "osm_way_id": 803758650, "infra_code": "LANE", "date": "2025-11-18"}
+      {"num_acc": "202500024511", "infra_code": "LANE", "date": "2025-06-26"},
+      {"num_acc": "202500024732", "infra_code": "LANE", "date": "2025-11-18"}
     ],
     "Avenue Jean Jaurès": [ ... ]
   }
@@ -340,10 +343,8 @@ list of its OSM ways, then one document per crash:
 
 | Field | Meaning |
 |---|---|
-| key under `Accidents` | OSM street name of the crashes (`road_name`, see Street matching) |
-| first document: `osm_way_id` (list) | every OSM way (= `dim_segment` segment) of the road: the ways of the street layer carrying that name, plus the unnamed ways (cycle track, slip road) its crashes are attached to. A name used in several communes is one road, so the list covers all of them |
+| key under `Accidents` | OSM street name of the crashes (`road_name`, see Street matching); link with `dim_segment.street_name` in the warehouse |
 | `num_acc` | BAAC crash identifier (string) |
-| `osm_way_id` (number) | OSM way the crash is attached to, always one of the road's ways; `null` if unmatched |
 | `infra_code` | infrastructure on which the crash happened (`crash_infra_code`) |
 | `date` | crash date, `YYYY-MM-DD` |
 
@@ -362,6 +363,6 @@ Roads are sorted alphabetically (case and accents ignored), crashes by date. Eve
 | Crashes matched to an OSM street | 183 / 183, median distance 2.2 m |
 | Street name agreement BAAC / OSM | 97 % of the matched crashes |
 | Road name taken from the `.osm.pbf` | 183 / 183 (174 from the matched segment, 9 from the street named like the address); no BAAC fallback needed |
-| Output JSON | 141 roads (2 865 OSM ways), 183 crashes (most: Cours Émile Zola 9, Cours Gambetta 5, Avenue Jean Jaurès 5) |
+| Output JSON | 141 roads, 183 crashes (most: Cours Émile Zola 9, Cours Gambetta 5, Avenue Jean Jaurès 5) |
 | `infra_code` (crashes) | LANE 75, CALM_STREET 29, TRACK 28, MIXED_TRAFFIC 22, BUS_LANE 21, CONTRAFLOW 6, SHARED_PATH 2 (all from BAAC fields) |
-| Gold schema | `dim_date` 2 922 days, `dim_infrastructure` 8 rows, `dim_segment` 57 043 segments (31 427 named), `fact_segment_bikeability` 183 rows = 183 crashes (35 severe) on 176 segments |
+| Gold schema | `dim_date` 2 922 days, `dim_infrastructure` 8 rows, `dim_segment` 57 043 segments (31 427 named), `fact_segment_bikeability` 183 rows = 183 crashes (35 severe) on 175 named segments of 141 streets |
