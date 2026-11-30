@@ -7,7 +7,7 @@ import sys
 import time
 from typing import Any, Callable, Mapping
 
-from bikeability import osm_reference
+from bikeability import osm_download, osm_reference
 from bikeability.baac import download, export, infra_code, ingest, quality, street_matching, transform
 from bikeability.config import Settings, baac_years
 
@@ -16,6 +16,7 @@ log = logging.getLogger(__name__)
 # Shared by every year (run once).
 GLOBAL_STEPS: dict[str, Callable[[Settings], dict]] = {
     "download_csv": download.run,  # the 4 csv files of every year, from data.gouv.fr
+    "download_osm": osm_download.run,  # Geofabrik Rhône-Alpes extract into Data/Map
     "build_osm_reference": osm_reference.build_reference,
 }
 # Run for each year, in this order: each step reads the files written by the previous ones.

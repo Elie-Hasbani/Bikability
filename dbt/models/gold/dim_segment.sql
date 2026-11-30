@@ -5,14 +5,15 @@
 ]) }}
 
 -- OSM street segments, SCD type 2, from the snapshot.
---   valid_from: the OSM extract the version first appeared in; the versions of the first extract
---               are valid since 1900-01-01, so that older crashes find their segment.
+--   valid_from: the OSM extract the version first appeared in; the first version of every way is
+--               valid since 1900-01-01, so that older crashes find their segment, including on a
+--               way that only appears in a later extract (crashes are matched to the latest one).
 --   valid_to:   the day before the next version, or the day before the way disappeared, or 9999-12-31.
 --   geometry and length of the current version come from the latest extract (type 1).
 with versions as (
     select
         s.*,
-        min(s.osm_snapshot) over () as first_snapshot,
+        row_number() over (partition by s.osm_way_id order by s.dbt_valid_from) = 1 as is_first_version,
         lead(s.osm_snapshot) over (partition by s.osm_way_id order by s.dbt_valid_from) as next_snapshot
     from {{ ref('snap_segments') }} as s
 ),
@@ -46,7 +47,7 @@ select
     coalesce(latest.length_m, v.length_m) as length_m,
     coalesce(latest.geom_wkt, v.geom_wkt) as geom_wkt,
     v.osm_snapshot,
-    case when v.osm_snapshot = v.first_snapshot then date '1900-01-01' else v.osm_snapshot end as valid_from,
+    case when v.is_first_version then date '1900-01-01' else v.osm_snapshot end as valid_from,
     case
         when v.next_snapshot is not null then v.next_snapshot - 1
         when v.dbt_valid_to is not null
