@@ -83,7 +83,8 @@ docker compose up -d                 # 5. start Airflow, the warehouse and pgAdm
 ```
 
 6. Open the Airflow UI <http://localhost:8088> (login `airflow` / `airflow`, see `.env`),
-   un-pause **velov_poll**, **velov_stations**,**bikeability_pipeline**, click **Trigger DAG** ▸ **Trigger**. on all three.
+   un-pause **velov_poll**, **velov_stations**, click **Trigger DAG** ▸ **Trigger**. on all two. then run the bikability pipeline: `docker compose exec airflow-scheduler airflow dags trigger bikeability_pipeline`
+   
 7. Results: JSON files in `Data/output/baac/`; star schema in the warehouse, database
    `bikeability`, schema `gold`: pgAdmin <http://localhost:5070> (login from `.env`; the server
    "Bikeability warehouse" is pre-registered, its password is `WAREHOUSE_PASSWORD`), or
