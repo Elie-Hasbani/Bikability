@@ -20,13 +20,14 @@ from bikeability.config import LAMBERT93, WGS84, Settings
 from bikeability.infrastructure import UNKNOWN, infra_from_osm_tags, parse_maxspeed
 from bikeability.io_utils import read_parquet
 from bikeability.street_names import normalise
+from bikeability.velov import stats as velov_stats
 from bikeability.warehouse.db import WarehouseSettings, connect, copy_dataframe, ensure_database
 
 log = logging.getLogger(__name__)
 
 SCHEMA = "bronze"
-TABLES = ("osm_segments", "baac_crashes", "velov_station_days", "velov_station_segments",
-          "grandlyon_segment_lanes")
+TABLES = ("osm_segments", "baac_crashes", "velov_status_readings", "velov_station_days",
+          "velov_station_segments", "grandlyon_segment_lanes")
 
 DDL = """
 CREATE TABLE IF NOT EXISTS osm_segments (
@@ -61,6 +62,18 @@ CREATE TABLE IF NOT EXISTS baac_crashes (
     loaded_at       timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS baac_crashes_year_idx ON baac_crashes (crash_year);
+CREATE TABLE IF NOT EXISTS velov_status_readings (
+    station_id      text        NOT NULL,
+    polled_at       timestamptz NOT NULL,
+    last_reported   timestamptz,
+    bikes           integer     NOT NULL,
+    docks           integer     NOT NULL,
+    is_renting      boolean,
+    is_returning    boolean,
+    loaded_at       timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (station_id, polled_at)
+);
+CREATE INDEX IF NOT EXISTS velov_status_readings_polled_idx ON velov_status_readings (polled_at);
 CREATE TABLE IF NOT EXISTS velov_station_days (
     station_id      text        NOT NULL,
     day             date        NOT NULL,
@@ -279,6 +292,26 @@ def load_crashes(settings: Settings, dwh: WarehouseSettings) -> dict:
 
 
 # ---------------------------------------------------------------- Vélo'v and Grand Lyon
+
+def load_velov_polls(settings: Settings, dwh: WarehouseSettings) -> dict:
+    """Export the Vélo'v polls from the landing store (MongoDB, or the JSONL files when
+    MONGO_URI is not set) to bronze, one row per station and poll. Incremental: only the
+    polls newer than the latest one already in bronze are copied."""
+    with connect(_bronze(dwh)) as conn, conn.cursor() as cur:
+        cur.execute("SELECT max(polled_at) FROM velov_status_readings")
+        latest = cur.fetchone()[0]
+        polls = velov_stats.read_polls(settings, since=latest)
+        rows = polls[["station_id", "polled_at", "last_reported", "bikes", "docks", "is_renting", "is_returning"]]
+        copy_dataframe(cur, rows, "velov_status_readings")
+        cur.execute("SELECT count(*), count(DISTINCT polled_at), max(polled_at) FROM velov_status_readings")
+        total, total_polls, last = cur.fetchone()
+    source = f"MongoDB {settings.mongo_db}.station_status" if settings.mongo_uri else "JSONL files"
+    log.info("bronze.velov_status_readings: %s readings of %s new polls from %s", len(rows),
+             rows["polled_at"].nunique() if len(rows) else 0, source)
+    return {"source": source, "new_polls": int(rows["polled_at"].nunique()) if len(rows) else 0,
+            "new_readings": len(rows), "polls_in_bronze": total_polls, "readings_in_bronze": total,
+            "latest_poll": str(last)}
+
 
 def load_velov(settings: Settings, dwh: WarehouseSettings) -> dict:
     """Station days (replacing the days of the staging file) and the station <-> street pairs

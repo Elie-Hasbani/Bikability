@@ -82,12 +82,14 @@ def test_warehouse_end_to_end(settings, dwh):
 
     def load_and_build() -> dict:
         bronze.load_osm_segments(settings, dwh)
+        bronze.load_velov_polls(settings, dwh)
         bronze.load_velov(settings, dwh)
         bronze.load_grandlyon_lanes(settings, dwh)
         dbt.build(dwh)
         with connect(dwh) as conn, conn.cursor() as cur:
             counts = {}
-            for table in ("bronze.osm_segments", "bronze.velov_station_days", "gold.dim_segment",
+            for table in ("bronze.osm_segments", "bronze.velov_status_readings", "bronze.velov_station_days",
+                          "gold.dim_segment",
                           "gold.fact_segment_velov", "gold.dim_date"):
                 cur.execute(f"SELECT count(*) FROM {table}")
                 counts[table] = cur.fetchone()[0]
@@ -101,6 +103,29 @@ def test_warehouse_end_to_end(settings, dwh):
     again = load_and_build()  # same files: same rows, no duplicates
 
     assert first["gold.fact_segment_velov"] > 0 and first["velov_days"] >= 2
+    assert first["bronze.velov_status_readings"] > 0
     assert first["gold.dim_segment"] == first["bronze.osm_segments"]
     assert again == first
     assert "Bande Cyclable" in first["lane_values"]
+
+
+def test_velov_polls_through_mongodb(settings):
+    """JSONL polls imported into MongoDB read back as the same station readings."""
+    import dataclasses
+    import os
+
+    if not os.environ.get("TEST_MONGO") or not os.environ.get("MONGO_URI"):
+        pytest.skip("set TEST_MONGO=1 and MONGO_URI to run the MongoDB test")
+    from bikeability.velov import store
+
+    mongo = dataclasses.replace(settings, mongo_uri=os.environ["MONGO_URI"], mongo_db="velov_test")
+    store.collection(mongo).database.client.drop_database("velov_test")
+    imported = store.import_jsonl(mongo)
+    again = store.import_jsonl(mongo)  # same polls: same documents (upsert on the poll time)
+
+    from_files = stats.read_polls(settings).reset_index(drop=True)
+    from_mongo = stats.read_polls(mongo).reset_index(drop=True)
+    store.collection(mongo).database.client.drop_database("velov_test")
+
+    assert imported["polls_imported"] > 0 and again["documents"] == imported["documents"]
+    pd.testing.assert_frame_equal(from_mongo, from_files)

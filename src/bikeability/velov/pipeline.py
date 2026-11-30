@@ -7,7 +7,7 @@ import sys
 from typing import Any, Callable, Mapping
 
 from bikeability.config import Settings
-from bikeability.velov import gbfs, matching, quality, stats
+from bikeability.velov import gbfs, matching, quality, stats, store
 
 log = logging.getLogger(__name__)
 
@@ -17,6 +17,7 @@ STEPS: dict[str, Callable[[Settings], dict]] = {
     "station_days": stats.run,
     "match_stations": matching.run,
     "quality_checks": quality.run,
+    "import_jsonl_to_mongo": store.import_jsonl,  # one-off migration of the JSONL polls
 }
 DEFAULT_STEPS = ["download_stations", "station_days", "match_stations", "quality_checks"]
 

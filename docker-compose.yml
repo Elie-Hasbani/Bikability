@@ -29,6 +29,9 @@ x-airflow-common:
     BAAC_FIRST_YEAR: ${BAAC_FIRST_YEAR:-2021}
     BAAC_LAST_YEAR: ${BAAC_LAST_YEAR:-2025}
     OSM_PBF_FILE: ${OSM_PBF_FILE:-}
+    # Vélo'v landing store (MongoDB): one document per GBFS poll
+    MONGO_URI: mongodb://${MONGO_USER:-velov}:${MONGO_PASSWORD:?set MONGO_PASSWORD in .env}@mongo:27017/?authSource=admin
+    MONGO_DB: ${MONGO_DB:-velov}
     # dbt project (silver and gold layers), run by the last task of the DAG
     DBT_PROJECT_DIR: /opt/airflow/dbt
     # Airflow Connection "bikeability_dwh" to the warehouse service (read by the warehouse tasks)
@@ -53,6 +56,8 @@ x-airflow-common:
     airflow-db:
       condition: service_healthy
     warehouse:
+      condition: service_healthy
+    mongo:
       condition: service_healthy
 
 services:
@@ -87,6 +92,22 @@ services:
       interval: 10s
       retries: 5
       start_period: 5s
+    restart: always
+
+  mongo:
+    image: mongo:7.0
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-velov}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?set MONGO_PASSWORD in .env}
+    ports:
+      - "${MONGO_PORT:-27018}:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      retries: 5
+      start_period: 10s
     restart: always
 
   pgadmin:
@@ -189,3 +210,4 @@ services:
 volumes:
   airflow-db-data:
   warehouse-data:
+  mongo-data:

@@ -35,7 +35,7 @@ All commands below run inside the `airflow-scheduler` container, which has the p
 (`requirements.txt`) and sees `src/`, `dags/`, `tests/` and `Data/`. Shortcut used below:
 
 ```bash
-RUN="docker compose exec -e TEST_DWH=1 -e DWH_HOST=warehouse -e DWH_PORT=5432 -e DWH_DB=bikeability_test -e DWH_USER=<WAREHOUSE_USER> -e DWH_PASSWORD=<WAREHOUSE_PASSWORD> airflow-scheduler"
+RUN="docker compose exec -e TEST_DWH=1 -e TEST_MONGO=1 -e DWH_HOST=warehouse -e DWH_PORT=5432 -e DWH_DB=bikeability_test -e DWH_USER=<WAREHOUSE_USER> -e DWH_PASSWORD=<WAREHOUSE_PASSWORD> airflow-scheduler"
 ```
 
 (On Windows PowerShell, write the full command each time instead of `$RUN`.)
@@ -46,7 +46,7 @@ RUN="docker compose exec -e TEST_DWH=1 -e DWH_HOST=warehouse -e DWH_PORT=5432 -e
 $RUN bash -c "pip install -q pytest && cd /opt/airflow && python -m pytest -v -p no:cacheprovider tests"
 ```
 
-Expected: 7 passed.
+Expected: 8 passed (the MongoDB test needs `TEST_MONGO=1`, set in `$RUN`).
 
 | Test | Checks |
 |---|---|
@@ -68,7 +68,7 @@ docker compose exec airflow-scheduler airflow dags list | grep -E "bikeability_p
 docker compose exec airflow-scheduler airflow tasks list bikeability_pipeline | wc -l
 ```
 
-Expected: no import error, the 3 DAGs listed, 72 tasks (the last one is `dbt_build`).
+Expected: no import error, the 3 DAGs listed, 73 tasks (the last one is `dbt_build`).
 
 ## 3. Download the real data
 
@@ -99,8 +99,9 @@ docker compose exec airflow-scheduler python -m bikeability.velov.pipeline --ste
 for i in 1 2 3 4; do docker compose exec airflow-scheduler python -m bikeability.velov.pipeline --step poll_status; sleep 300; done
 ```
 
-Check: `Data/Velov/stations/stations_<date>.json` and `Data/Velov/status/<date>.jsonl` exist,
-one line per poll.
+Check: `Data/Velov/stations/stations_<date>.json` exists, and the polls are in MongoDB
+(`docker compose exec mongo mongosh -u <MONGO_USER> -p <MONGO_PASSWORD> --authenticationDatabase admin
+velov --eval 'db.station_status.countDocuments()'`), one document per poll.
 
 ## 4. Real-data run, command line
 
@@ -110,7 +111,7 @@ Same order as the DAG. The warehouse steps write to `bikeability_test` (variable
 $RUN python -m bikeability.baac.pipeline                      # OSM reference (≈ 2 min the first time) + BAAC 2021-2025
 $RUN python -m bikeability.grandlyon.pipeline --step stage_lanes --step match_lanes --step quality_checks
 $RUN python -m bikeability.velov.pipeline --step station_days --step match_stations --step quality_checks
-$RUN python -m bikeability.warehouse.load --recreate          # bronze loads, then dbt build (silver, gold, 80 tests)
+$RUN python -m bikeability.warehouse.load --recreate          # bronze loads, then dbt build (silver, gold, index, dbt tests)
 ```
 
 Report the summary printed by each step, and:

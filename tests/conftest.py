@@ -67,7 +67,8 @@ def data_dir(tmp_path) -> Path:
 
 @pytest.fixture
 def settings(data_dir) -> Settings:
-    return Settings.from_env(data_dir=str(data_dir), year=2025, osm_pbf_file=PBF)
+    # mongo_uri="": the polls are read from the JSONL sample files, even inside the stack
+    return Settings.from_env(data_dir=str(data_dir), year=2025, osm_pbf_file=PBF, mongo_uri="")
 
 
 @pytest.fixture

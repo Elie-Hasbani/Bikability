@@ -133,7 +133,10 @@ with DAG(
     with TaskGroup("bronze", tooltip="Bronze tables in PostgreSQL, loaded from the staged files"):
         create_bronze = python_step("create_bronze", runner="warehouse")
         load_bronze_segments = python_step("load_bronze_segments", runner="warehouse")
-        create_bronze >> load_bronze_segments
+        # MongoDB (Vélo'v landing store) -> bronze, one row per station and poll
+        export_velov_polls = python_step("load_bronze_velov_polls", runner="warehouse",
+                                         task_id="export_velov_polls_mongo")
+        create_bronze >> [load_bronze_segments, export_velov_polls]
 
     # ------------------------------------------------------------------ BAAC, one group per year
     load_bronze_crashes = []
@@ -180,4 +183,6 @@ with DAG(
     ingest_terrain >> load_terrain
     ingest_velov >> velov[0]
     create_bronze >> [grandlyon[-1], velov[-1]]
-    [load_bronze_segments, *load_bronze_crashes, grandlyon[-1], velov[-1], load_services, load_terrain] >> dbt_build
+    velov[0] >> export_velov_polls  # after station_days read the polls (dbt test compares both)
+    [load_bronze_segments, export_velov_polls, *load_bronze_crashes, grandlyon[-1], velov[-1], load_services,
+     load_terrain] >> dbt_build
