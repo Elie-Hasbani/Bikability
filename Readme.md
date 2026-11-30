@@ -83,11 +83,7 @@ docker compose up -d                 # 5. start Airflow, the warehouse and pgAdm
 ```
 
 6. Open the Airflow UI <http://localhost:8088> (login `airflow` / `airflow`, see `.env`),
-   un-pause **bikeability_pipeline**, click **Trigger DAG** ▸ **Trigger**. The run processes
-   2021 to 2025 (≈ 5 min, the first run also reads the `.osm.pbf`).
-   From the command line instead:
-   `docker compose exec airflow-scheduler airflow dags unpause bikeability_pipeline`, then
-   `docker compose exec airflow-scheduler airflow dags trigger bikeability_pipeline`.
+   un-pause **velov_poll**, **velov_stations**,**bikeability_pipeline**, click **Trigger DAG** ▸ **Trigger**. on all three.
 7. Results: JSON files in `Data/output/baac/`; star schema in the warehouse, database
    `bikeability`, schema `gold`: pgAdmin <http://localhost:5070> (login from `.env`; the server
    "Bikeability warehouse" is pre-registered, its password is `WAREHOUSE_PASSWORD`), or
@@ -108,40 +104,6 @@ history and the warehouse.
 The warehouse tasks connect through the Airflow connection `bikeability_dwh`, defined by the
 stack from the `WAREHOUSE_*` variables of `.env` (no manual set-up).
 
-### Troubleshooting
-
-* **Tasks failed right after a restart, with an almost empty log** (it stops after "Filling up
-  the DagBag"): the Airflow API ran out of metadata-database connections (`QueuePool limit ...
-  reached` in `docker compose logs airflow-apiserver`). The stack now allows more connections and
-  runs at most 8 tasks at a time, and every task is retried once; clear the failed tasks or
-  trigger the DAG again.
-* **pgAdmin or another UI does not open in the browser**: check the port in `.env`; browsers
-  refuse some ports (5060, 5061, 6000: `ERR_UNSAFE_PORT`). `docker compose ps` shows the
-  published ports.
-* **A year fails at `check_files`**: one of its 4 csv files is missing in `Data/BAAC/`; the task
-  log names it.
-
-## Run without Airflow (command line)
-
-Python 3.12, from the repository root (the warehouse of the stack must be up for the second command):
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-
-PYTHONPATH=src python -m bikeability.baac.pipeline                  # BAAC, every year 2021-2025
-PYTHONPATH=src python -m bikeability.baac.pipeline --year 2024      # one year (repeatable)
-PYTHONPATH=src python -m bikeability.grandlyon.pipeline             # Grand Lyon lanes -> streets
-PYTHONPATH=src python -m bikeability.velov.pipeline                 # Vélo'v polls -> station days -> streets
-PYTHONPATH=src python -m bikeability.velov.pipeline --step poll_status   # one poll
-PYTHONPATH=src python -m bikeability.warehouse.load                 # schema, dimensions, facts
-TEST_DWH=1 DWH_DB=bikeability_test PYTHONPATH=src pytest tests       # tests (the warehouse one needs a scratch database)
-```
-
-The first run reads the `.osm.pbf` (≈ 100 s); later runs reuse the cache in `Data/staging/osm/`.
-On the command line the warehouse is reached on `localhost:WAREHOUSE_PORT` with the login of
-`.env`.
 
 ### Add or change years
 
@@ -428,33 +390,6 @@ several lanes the most protective type wins. The file gives, per street, the Gra
 OSM code and whether they agree. It is not in the warehouse yet: it feeds the infrastructure of
 the index rows (`load_fact_index`, placeholder).
 
-## Output: `Data/output/baac/bike_crashes_grand_lyon_<year>.json`
-
-Cyclist crashes grouped by road (`road_name`, the OSM street name), one document per crash:
-
-```json
-{
-  "Accidents": {
-    "Avenue du Point du Jour": [
-      {"num_acc": "202500024511", "infra_code": "LANE", "date": "2025-06-26"},
-      {"num_acc": "202500024732", "infra_code": "LANE", "date": "2025-11-18"}
-    ],
-    "Avenue Jean Jaurès": [ ... ]
-  }
-}
-```
-
-| Field | Meaning |
-|---|---|
-| key under `Accidents` | OSM street name of the crashes (`road_name`, see Street matching); link with `dim_segment.street_name` in the warehouse |
-| `num_acc` | BAAC crash identifier (string) |
-| `infra_code` | infrastructure on which the crash happened (`crash_infra_code`) |
-| `date` | crash date, `YYYY-MM-DD` |
-
-Roads are sorted alphabetically (case and accents ignored), crashes by date. Every other column
-(crash, place, bike, cyclist, OSM match, rules applied) stays in the staging file
-`Data/staging/baac/<year>/06_cyclists_infra.parquet` (one row per cyclist, key
-`(num_acc, id_vehicule, id_usager)`); BAAC codes keep their official values there.
 
 ## Results 2021–2025
 
