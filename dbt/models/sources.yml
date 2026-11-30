@@ -39,6 +39,18 @@ sources:
           - name: distance_m
             description: Distance from the crash to the segment it is attached to.
 
+      - name: velov_status_readings
+        description: >
+          Vélo'v GBFS polls exported from the MongoDB landing store (one document per poll, nested
+          array of stations), flattened to one row per station and poll. Incremental export.
+        columns:
+          - name: station_id
+            data_tests: [not_null]
+          - name: polled_at
+            data_tests: [not_null]
+          - name: bikes
+            data_tests: [not_null]
+
       - name: velov_station_days
         description: Vélo'v statistics per station and day, computed from the GBFS polls of the velov_poll DAG.
         columns:

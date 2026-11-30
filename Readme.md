@@ -2,7 +2,7 @@
 
 IF5OT7 Data Engineering, Project 2 (INSA Lyon). One Airflow DAG builds the data of the
 bikeability index of the Métropole de Lyon. The repository is self-contained: `docker compose`
-starts Airflow, the OLAP warehouse (PostgreSQL) and pgAdmin (see **Quick start**).
+starts Airflow, the OLAP warehouse (PostgreSQL), MongoDB and pgAdmin (see **Quick start**).
 
 Implemented so far:
 
@@ -11,13 +11,60 @@ Implemented so far:
 | OSM street reference | Reads the regional `.osm.pbf` (the street-name reference, never modified) and caches the Métropole de Lyon boundary and every bike-relevant street. |
 | BAAC road crashes | For every year 2021–2025: BAAC csv files → cyclist crashes of the Grand Lyon, attached to an OSM street, with the infrastructure where the crash happened (`infra_code`), quality-checked, exported as a JSON document grouped by OSM road name. |
 | Grand Lyon cycle lanes | Lanes from the Grand Lyon WFS in the `infra_code` vocabulary, matched to the OSM streets. |
-| Vélo'v | GBFS polled every 15 min (DAG `velov_poll`), daily statistics per station, stations matched to the streets within 300 m. |
+| Vélo'v | GBFS polled every 15 min (DAG `velov_poll`) into MongoDB, one document per poll, exported to the bronze layer; daily statistics per station, stations matched to the streets within 300 m. |
 | Bronze layer (PostgreSQL, Python) | Copies the staged files of each source into the `bronze` schema: OSM segments per extract, crashes per BAAC year, Vélo'v station days, Grand Lyon lanes. |
-| Silver and gold layers (dbt) | `dbt build`, the last task of the DAG: silver views, the segment history (dbt snapshot, SCD 2), the gold star schema `dim_date`, `dim_infrastructure`, `dim_segment`, `fact_segment_bikeability` (crash measures) and `fact_segment_velov`, then 80 tests. |
+| Silver and gold layers (dbt) | `dbt build`, the last task of the DAG: silver views, the segment history (dbt snapshot, SCD 2), the gold star schema `dim_date`, `dim_infrastructure`, `dim_segment`, `fact_segment_bikeability` (crash measures) and `fact_segment_velov`, the bikeability index `segment_index`, then every dbt test. |
 
 Still placeholders (`EmptyOperator`): the download of the OSM extract (put in `Data/Map` by
-hand), bike parking, pumps, Criter counters and slopes. The index itself is
-not computed yet (next dbt model).
+hand), bike parking, pumps, Criter counters and slopes. The index uses only the data loaded so
+far (see **Bikeability index**).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph sources["Sources"]
+    baac[BAAC road crashes<br/>csv, data.gouv.fr]
+    osm[OpenStreetMap<br/>Rhône-Alpes .osm.pbf]
+    gl[Grand Lyon cycle lanes<br/>WFS API]
+    gbfs[Vélo'v<br/>GBFS API]
+  end
+
+  subgraph airflow["Airflow 3.1 (Docker, LocalExecutor)"]
+    poll[velov_poll DAG<br/>every 15 min]
+    pipe[bikeability_pipeline DAG<br/>monthly: download, clean, match,<br/>quality checks, bronze loads]
+    dbtb[dbt_build<br/>last task]
+  end
+
+  mongo[(MongoDB<br/>velov.station_status<br/>1 document per poll)]
+  files[(Data/<br/>landing + Parquet staging)]
+
+  subgraph pg["PostgreSQL warehouse"]
+    bronze[(bronze<br/>raw tables)]
+    silver[(silver<br/>dbt views + seeds)]
+    snap[(snapshots<br/>SCD 2 segments)]
+    gold[(gold<br/>star schema + segment_index)]
+  end
+
+  gbfs --> poll --> mongo
+  baac & osm & gl --> pipe
+  pipe <--> files
+  mongo -- export --> pipe
+  pipe --> bronze
+  dbtb --> silver & snap & gold
+  bronze --> silver --> snap --> gold
+  gold --> out[dbt analyses<br/>Project 1 queries]
+  gold --> pgadmin[pgAdmin]
+```
+
+| Layer | Tool | Where |
+|---|---|---|
+| Orchestration | Airflow 3.1 (two DAGs: `bikeability_pipeline` monthly, `velov_poll` every 15 min) | `dags/` |
+| Landing | files in `Data/` (BAAC csv, OSM extract, Grand Lyon GeoJSON), MongoDB for the Vélo'v polls (semi-structured GBFS documents) | `Data/`, service `mongo` |
+| Processing | Python (pandas, GeoPandas): cleaning, crash → street matching, lanes → streets, Vélo'v station days, data-quality checks | `src/bikeability/` |
+| Bronze | PostgreSQL, loaded by Airflow tasks (Python) | schema `bronze` |
+| Silver, gold | dbt (views, snapshot, tables, incremental facts, tests, docs) | `dbt/`, schemas `silver`, `snapshots`, `gold` |
+| Serving | dbt analyses (business questions), pgAdmin | `dbt/analyses/` |
 
 ## Repository layout
 
@@ -33,7 +80,7 @@ src/bikeability/
   http.py                         JSON requests with retries
   baac/                           BAAC pipeline, one module per step (pipeline.py runs them)
   grandlyon/                      Grand Lyon cycle lanes -> streets (pipeline.py runs them)
-  velov/                          Vélo'v GBFS polls -> station days -> streets
+  velov/                          Vélo'v GBFS polls (MongoDB, store.py) -> station days -> streets
   warehouse/                      bronze.py (bronze tables), dbt.py (runs dbt), seeds.py, load.py (command line)
 dbt/                              dbt project: silver and gold models, snapshot, seeds, tests
 tests/                            pytest, synthetic sample data in tests/data/
@@ -85,7 +132,7 @@ docker compose up airflow-init       # 4. Airflow database and admin user (ends 
 **Every time:**
 
 ```bash
-docker compose up -d                 # 5. start Airflow, the warehouse and pgAdmin
+docker compose up -d                 # 5. start Airflow, the warehouse, MongoDB and pgAdmin
 ```
 
 6. Open the Airflow UI <http://localhost:8088> (login `airflow` / `airflow`, see `.env`),
@@ -106,6 +153,7 @@ history and the warehouse.
 | `airflow-db` | PostgreSQL, Airflow metadata | – |
 | `warehouse` | PostgreSQL, OLAP warehouse (`bikeability.gold`) | `WAREHOUSE_PORT` (5440) |
 | `pgadmin` | web UI of the warehouse | `PGADMIN_PORT` (5070) |
+| `mongo` | MongoDB 7, landing store of the Vélo'v polls (database `velov`) | `MONGO_PORT` (27018) |
 
 The warehouse tasks connect through the Airflow connection `bikeability_dwh`, defined by the
 stack from the `WAREHOUSE_*` variables of `.env` (no manual set-up).
@@ -142,7 +190,7 @@ on the command line, `localhost:WAREHOUSE_PORT` with the `WAREHOUSE_*` login of 
 
 ## The Airflow DAG
 
-`bikeability_pipeline`, monthly, `catchup=False`, one active run at a time, 72 tasks. Solid boxes
+`bikeability_pipeline`, monthly, `catchup=False`, one active run at a time, 73 tasks. Solid boxes
 are implemented, dashed boxes are mocks. Each year 2021–2025 has its own task group `baac_<year>`:
 `check_files` fails when one of its 4 csv files is missing, which stops that year only (the run
 then ends failed, the other years are processed).
@@ -159,6 +207,7 @@ flowchart LR
   osm --> b2
   subgraph bronze
     w0[create_bronze] --> ws[load_bronze_segments]
+    w0 --> ex[export_velov_polls_mongo]
   end
   start --> w0
   osm --> ws
@@ -175,15 +224,16 @@ flowchart LR
   w0 --> gb & vb
   start --> is[ingest_grandlyon_services]:::mock & ic[ingest_criter]:::mock --> ls[load_services]:::mock
   start --> it[ingest_terrain]:::mock --> lt[load_terrain]:::mock
-  ws & bc & gb & vb & ls & lt --> dbt[dbt_build]
+  v0 --> ex
+  ws & ex & bc & gb & vb & ls & lt --> dbt[dbt_build]
   classDef mock stroke-dasharray: 5 5
 ```
 
 The last task, `dbt_build`, refreshes silver and gold and runs every dbt test: a failing test
 fails the run.
 
-The Vélo'v statuses come from a second DAG, `velov_poll` (every 15 minutes, one JSONL line per
-station and poll in `Data/Velov/status/`), and the station list from `velov_stations` (daily).
+The Vélo'v statuses come from a second DAG, `velov_poll` (every 15 minutes, one MongoDB document
+per poll, see **Vélo'v polls in MongoDB**), and the station list from `velov_stations` (daily).
 `station_days` turns the polls of every complete day into one row per station and day.
 
 Steps pass data through Parquet files in `Data/staging/baac/<year>/`. Every file is written
@@ -274,6 +324,36 @@ The warehouse test creates and recreates the database `bikeability_test`, never 
 it loads bronze from the sample data, runs `dbt build`, then does both again and checks that
 nothing changed (no duplicates). Without `TEST_DWH=1` it is skipped.
 
+## Vélo'v polls in MongoDB
+
+The Vélo'v station status is semi-structured (a GBFS JSON document with a nested array of 467
+stations), so its landing store is MongoDB: the DAG `velov_poll` (every 15 minutes) stores each
+poll as received, one document per poll, in the collection `velov.station_status`:
+
+```js
+{"_id": "2026-11-30T18:48:41+00:00", "polled_at": ISODate("2026-11-30T18:48:41Z"),
+ "payload": {"last_updated": 1796064521, "ttl": 5,
+             "data": {"stations": [{"station_id": "10001", "num_bikes_available": 4,
+                                    "num_docks_available": 12, "is_renting": true, "...": "..."}]}}}
+```
+
+The poll time is the `_id`, so storing the same poll twice keeps one document. Two readers:
+
+* `bikeability_pipeline.bronze.export_velov_polls_mongo` exports the polls to PostgreSQL
+  (`bronze.velov_status_readings`, the nested array flattened to one row per station and poll),
+  incrementally: only the polls newer than the latest one in bronze. dbt cleans them in
+  `silver.stg_velov_readings` (local hour, closed / empty / full station), used by BQ11.
+* `velov.station_days` computes the departures per station and day from the same polls
+  (consecutive polls of a day); the dbt test `assert_velov_days_have_readings` checks that every
+  station day is backed by the exported readings.
+
+Without `MONGO_URI` (command line outside Docker, tests on sample data) the polls are read from
+and written to JSONL files in `Data/Velov/status/`. Polls collected as JSONL before MongoDB
+was added are imported once with
+`docker compose exec airflow-scheduler python -m bikeability.velov.pipeline --step import_jsonl_to_mongo`.
+Browse the collection: `docker compose exec mongo mongosh -u <MONGO_USER> -p <MONGO_PASSWORD>
+--authenticationDatabase admin velov --eval 'db.station_status.countDocuments()'`.
+
 ## Warehouse: bronze (Python), silver and gold (dbt)
 
 Database `bikeability` in the `warehouse` service of the stack (PostgreSQL 16, host port
@@ -282,8 +362,8 @@ layers, one schema each:
 
 | Schema | Built by | Content |
 |---|---|---|
-| `bronze` | Airflow, Python (`src/bikeability/warehouse/bronze.py`) | `osm_segments` (one row per OSM way and extract), `baac_crashes` (one row per crash, with the OSM way of its street), `velov_station_days`, `velov_station_segments`, `grandlyon_segment_lanes`. Each load replaces the slice it owns: an OSM extract, a BAAC year, the Vélo'v days, so a re-run never duplicates rows. |
-| `silver` | dbt views (`dbt/models/silver/`) and seeds | `stg_osm_segments` (latest extract), `stg_crashes` (crashes on the cycling network), `stg_velov_segment_days` (stations within 300 m summed per way and day), `stg_grandlyon_lanes`; seeds `infrastructure_types` and `french_public_holidays`. |
+| `bronze` | Airflow, Python (`src/bikeability/warehouse/bronze.py`) | `osm_segments` (one row per OSM way and extract), `baac_crashes` (one row per crash, with the OSM way of its street), `velov_status_readings` (exported from MongoDB, one row per station and poll), `velov_station_days`, `velov_station_segments`, `grandlyon_segment_lanes`. Each load replaces the slice it owns: an OSM extract, a BAAC year, the Vélo'v days, so a re-run never duplicates rows. |
+| `silver` | dbt views (`dbt/models/silver/`) and seeds | `stg_osm_segments` (latest extract), `stg_crashes` (crashes on the cycling network), `stg_velov_readings` (polls in local time, station state), `stg_velov_segment_days` (stations within 300 m summed per way and day), `stg_grandlyon_lanes`; seeds `infrastructure_types` and `french_public_holidays`. |
 | `snapshots` | dbt snapshot (`dbt/snapshots/snap_segments.yml`) | history of every OSM way (SCD 2, check strategy on the tracked attributes). |
 | `gold` | dbt tables (`dbt/models/gold/`) | the star schema below. |
 
@@ -310,6 +390,7 @@ flowchart LR
   subgraph bronze
     bo[osm_segments]
     bc[baac_crashes]
+    br[velov_status_readings]
     bd[velov_station_days]
     bp[velov_station_segments]
     bg[grandlyon_segment_lanes]
@@ -317,6 +398,7 @@ flowchart LR
   subgraph silver
     so[stg_osm_segments]
     sc[stg_crashes]
+    sr[stg_velov_readings]
     sv[stg_velov_segment_days]
     sg[stg_grandlyon_lanes]
     si[(infrastructure_types)]
@@ -328,20 +410,23 @@ flowchart LR
     ds[dim_segment]
     fb[fact_segment_bikeability]
     fv[fact_segment_velov]
+    si2[segment_index]
   end
   bo --> so --> snap[(snap_segments)] --> ds
   bc --> sc
   bd & bp --> sv
+  br --> sr
   bg --> sg
   sh & sc --> dd
   si --> di
   sc & dd & ds & di --> fb
   sv & dd & ds --> fv
+  ds & di & fb & fv & sg --> si2
 ```
 
 Changes from the Project 1 model: `dim_period` is replaced by `dim_date` (grain: the day),
 `dim_area` is dropped, the Vélo'v measures move to their own fact table, which has no
-infrastructure dimension, and the index columns are not built yet.
+infrastructure dimension, and the index is computed in its own model (`segment_index`) instead of columns of the fact table.
 
 ```mermaid
 erDiagram
@@ -438,18 +523,231 @@ Montée de la Rochette, tagged `bicycle=no`, in 2022 and 2023): it stays in bron
 `warn_crashes_off_network` reports it as a warning. `crash_severe_count` counts crashes with a
 cyclist killed or hospitalised; `crash_rate_per_km` = crashes / segment length, not additive.
 
-**dbt tests** (80 nodes run by `dbt build`, models and seeds included): `unique` / `not_null` on
+**dbt tests** (run by `dbt build`): `unique` / `not_null` on
 every key, `relationships` from the facts to the dimensions and from silver to the seeds,
 `accepted_values` on the infrastructure codes and the day of week, and singular tests in
 `dbt/tests/`: fact grains, every silver crash counted once in gold, 0 ≤ severe ≤ crashes, one
-current version per OSM way.
+current version per OSM way, every part of the index between 0 and 1 and the index between 0
+and 100.
 
 **Grand Lyon lanes on the streets** (task `grandlyon.match_lanes`, file
 `Data/staging/grandlyon/segment_lanes.parquet`). A built lane is attached to an OSM street when it
 covers at least half of the street within 10 m and runs in the same direction (within 20°); with
 several lanes the most protective type wins. The file gives, per street, the Grand Lyon code, the
 OSM code and whether they agree. It is loaded into `bronze.grandlyon_segment_lanes` and cleaned in
-`silver.stg_grandlyon_lanes`, ready for the index model.
+`silver.stg_grandlyon_lanes`, and used by the index.
+
+## Bikeability index
+
+`gold.segment_index` (dbt model `dbt/models/gold/segment_index.sql`): one row per current street
+segment, computed from the facts and the dimensions. The index is not a column of the fact
+tables: their grain is the day, while the index scores a segment over the whole time window of
+both facts (crashes 2021–2025, every Vélo'v day loaded).
+
+Five parts, each scored 0–1, from the data loaded today; index = 100 × weighted mean.
+
+| Part | Weight | Data | Score |
+|---|---|---|---|
+| Infrastructure | 0.35 | `dim_segment.osm_infra_code`, Grand Lyon lanes, `dim_infrastructure.protection_score` | protection score (separated track 1, shared path 0.85, painted lane 0.55, bus lane 0.50, contraflow 0.45, calm street 0.40, mixed traffic 0); where a Grand Lyon lane covers the street, blended with it by its coverage. The Grand Lyon type is the segment's `infra_code` when it covers at least half of the street. |
+| Safety | 0.25 | `fact_segment_bikeability` (every version of the street) | exp(−density / 10), density = (crashes + 2 × severe crashes) per km over 2021–2025, segments shorter than 100 m counted as 100 m |
+| Traffic exposure | 0.20 | `dim_segment.maxspeed`, `highway_class` | 1 on car-free ways (cycleway, path, footway, pedestrian, bridleway, track) and separated facilities; else from the speed limit: ≤ 20 km/h 1, ≤ 30 0.75, ≤ 50 0.35, ≤ 70 0.1, faster 0. 65 % of the segments have no `maxspeed` tag: they take the median tagged limit of their road type. |
+| Services | 0.10 | `fact_segment_velov` | Vélo'v stations within 300 m, 3 or more = 1 |
+| Surface | 0.10 | `dim_segment.surface` | smooth paved 1, cobbles / compacted / fine gravel 0.5, other unpaved 0.2; untagged roads 1 (paved), untagged paths 0.5 |
+
+The weights (`index_weights`) and the safety reference density (`safety_reference_density`) are
+dbt variables in `dbt/dbt_project.yml`: a sensitivity analysis only changes them, e.g.
+`dbt build --select segment_index --vars '{index_weights: {infra: 0.5, safety: 0.2, traffic: 0.2, services: 0.05, surface: 0.05}}'`.
+Lighting (`lit`) is left out: only 31 % of the segments are tagged. Car traffic, slope, bike
+parking and pumps (Project 1 parts) join the index when their data is loaded.
+
+Reading the scale: crashes are rare on a given segment and most streets are paved, so safety and
+surface give about 35 points to almost every segment; a 50 km/h street without any facility
+scores 42–52 (depending on the Vélo'v stations nearby), a separated track without crashes 90–100.
+Median of the network: 60.
+
+## Results of the Project 1 queries
+
+The business questions of Project 1, adapted to the warehouse: `dim_area` is not part of the
+model, so "per area" becomes per road type (`highway_class`) or per named street, and the
+Project 1 view `v_latest` is replaced by `segment_index`. The queries are dbt analyses
+(`dbt/analyses/`, compiled with `ref()` against the real schemas). Regenerate the tables below:
+
+```bash
+docker compose exec airflow-scheduler python -m bikeability.warehouse.analyses
+```
+
+Results of 2026-11-30 (OSM extract of 2026-11-30, BAAC 2021–2025, Vélo'v polls of 2026-11-30:
+the departures of BQ4 come from a few polls scaled to a day and will change once `velov_poll`
+has run for longer).
+
+**BQ1 / KPI 1 - How bikeable is each type of road, and how do they rank?**  
+`dbt/analyses/bq01_index_by_road_type.sql`
+
+| highway_class | weighted_index | km | rank |
+|---|---|---|---|
+| cycleway | 91.2 | 330.1 | 1 |
+| pedestrian | 88.2 | 59.9 | 2 |
+| footway | 84.3 | 84.1 | 3 |
+| path | 80.1 | 885.4 | 4 |
+| living_street | 71.1 | 173.1 | 5 |
+| primary | 66 | 304.8 | 6 |
+| tertiary | 63.3 | 506 | 7 |
+| residential | 59.7 | 1902.8 | 8 |
+| secondary | 58.8 | 378.8 | 9 |
+| unclassified | 57.3 | 877 | 10 |
+| service | 52.5 | 1218 | 11 |
+| track | 49.5 | 682.8 | 12 |
+| trunk_link | 43 | 86.8 | 13 |
+| trunk | 38.6 | 130.3 | 14 |
+
+**BQ2 / KPI 2 - What share of the streets open to cars is separated from them, or has no facility?**  
+`dbt/analyses/bq02_separated_share.sql`
+
+| highway_class | km | pct_separated | pct_no_facility |
+|---|---|---|---|
+| living_street | 173.1 | 1.3 | 0 |
+| primary | 304.8 | 34.5 | 30.9 |
+| residential | 1902.8 | 2.1 | 48.2 |
+| secondary | 378.8 | 14.3 | 38.2 |
+| tertiary | 506 | 14.8 | 33.5 |
+| trunk | 130.3 | 0.5 | 99.5 |
+| unclassified | 877 | 6 | 55.3 |
+| all these road types | 4272.9 | 7.7 | 45.4 |
+
+**BQ3 / KPI 3 - Are cyclists safer on separated tracks than on painted lanes?**  
+`dbt/analyses/bq03_crashes_by_infrastructure.sql`
+
+| infrastructure | km | crashes | severe_crashes | crashes_per_100_km | severe_per_100_km |
+|---|---|---|---|---|---|
+| Cycle track physically separated from motor traffic | 571.9 | 247 | 41 | 43.2 | 7.2 |
+| Greenway, path or pedestrian area shared with pedestrians, no motor traffic | 1129.8 | 25 | 6 | 2.2 | 0.5 |
+| Painted cycle lane on the carriageway | 520.6 | 312 | 40 | 59.9 | 7.7 |
+| Bus lane open to bicycles | 84.9 | 144 | 32 | 169.6 | 37.7 |
+| One-way street where bicycles ride both ways | 260.1 | 71 | 11 | 27.3 | 4.2 |
+| Mixed traffic limited to 30 km/h or less (zone 30, zone de rencontre) | 1243.7 | 145 | 27 | 11.7 | 2.2 |
+| Mixed traffic above 30 km/h, no cycling facility | 3155.9 | 109 | 20 | 3.5 | 0.6 |
+| Infrastructure could not be determined | 679.5 | 0 | 0 | 0 | 0 |
+
+**BQ4 - (Planners) Where should the Métropole invest first?**  
+`dbt/analyses/bq04_invest_first.sql`
+
+| street_name | highway_class | infra_code | length_m | street_index | velov_departures_per_day | priority_score |
+|---|---|---|---|---|---|---|
+| Quai Jules Courmont | primary | MIXED_TRAFFIC | 293 | 52 | 1101 | 528.5 |
+| Rue Gasparin | residential | BUS_LANE | 229 | 68.7 | 1659.6 | 520.1 |
+| Rue de la Barre | primary | LANE | 215 | 62.4 | 1051.7 | 395.4 |
+| Rue Auguste Comte | residential | CONTRAFLOW | 636 | 72.1 | 1281.6 | 357.4 |
+| Rue de Marseille | tertiary | CALM_STREET | 467 | 69.2 | 1150.3 | 354.5 |
+| Quai Jules Courmont | primary | BUS_LANE | 1379 | 67.1 | 1002.4 | 329.3 |
+| Rue Président Édouard Herriot | residential | BUS_LANE | 1031 | 74.6 | 1228.4 | 311.5 |
+| Rue Ferrandière | residential | CONTRAFLOW | 244 | 75.8 | 1243.4 | 301.5 |
+| Trémie n° 4 | trunk | MIXED_TRAFFIC | 250 | 47 | 558.7 | 296.1 |
+| Trémie n°2 | trunk_link | MIXED_TRAFFIC | 249 | 47 | 558.7 | 296.1 |
+
+**BQ5 - Which busy, fast roads have no separation between bikes and cars? (data not loaded yet: Criter car counts)**
+
+**BQ6 - Where are the steep climbs with no Vélo'v nearby? (data not loaded yet: slopes)**
+
+**BQ7 - (Cyclists) What are the most and the least bikeable named streets?**  
+`dbt/analyses/bq07_best_and_worst_streets.sql`
+
+| list | street_name | street_index | length_m | crashes |
+|---|---|---|---|---|
+| most bikeable | VL7 | 100 | 2292 | 0 |
+| most bikeable | VL1 | 100 | 1604 | 0 |
+| most bikeable | Pont Lafayette | 100 | 702 | 0 |
+| most bikeable | VL4 | 100 | 681 | 0 |
+| most bikeable | Rue de la Physique | 100 | 541 | 0 |
+| most bikeable | Rue Raoul Servant | 99.6 | 988 | 0 |
+| most bikeable | Tunnel de Vivier-Merle | 99.5 | 742 | 0 |
+| most bikeable | Rue Paul Montrochet | 98.9 | 923 | 0 |
+| most bikeable | Promenade Jeanne-Barret | 98.7 | 606 | 0 |
+| most bikeable | Rue du Général Mouton-Duvernet | 97.6 | 1852 | 2 |
+| least bikeable | Rocade Est | 34.9 | 26 941.0 | 1 |
+| least bikeable | Chemin de Porte | 35 | 2207 | 0 |
+| least bikeable | Chemin de Guillon | 35 | 1323 | 0 |
+| least bikeable | Route de Beaucaire | 35 | 783 | 0 |
+| least bikeable | Route de la Chapelle | 35 | 603 | 0 |
+| least bikeable | Chemin de Rechin | 35 | 601 | 0 |
+| least bikeable | Route de Valencin | 35.3 | 1524 | 0 |
+| least bikeable | Boulevard Urbain Sud | 36.1 | 14 125.0 | 0 |
+| least bikeable | Chemin Saint-Martin | 37 | 1740 | 0 |
+| least bikeable | Viaduc de la Feyssine | 37 | 999 | 0 |
+
+**BQ8 - (Data quality) How much can we trust the index?**  
+`dbt/analyses/bq08_trust.sql`
+
+| scope | km_with_grandlyon_lane | pct_sources_agree |
+|---|---|---|
+| cycleway | 213.3 | 79.5 |
+| living_street | 41.3 | 73 |
+| path | 116.8 | 81.4 |
+| pedestrian | 21.2 | 39.7 |
+| primary | 148.9 | 65.8 |
+| residential | 318.3 | 68.7 |
+| secondary | 140.7 | 64.3 |
+| service | 34.8 | 29.2 |
+| tertiary | 180.1 | 60.9 |
+| unclassified | 148.8 | 56.1 |
+| all streets with a Grand Lyon lane | 1390.3 | 66.8 |
+
+**BQ8 (continued) - Crash match rate: BAAC crashes attached to a street vs off the network.**  
+`dbt/analyses/bq08b_crash_match_rate.sql`
+
+| crash_year | crashes_in_baac | attached_to_a_street | off_network | match_rate_pct |
+|---|---|---|---|---|
+| 2021 | 273 | 272 | 1 | 99.6 |
+| 2022 | 231 | 230 | 1 | 99.6 |
+| 2023 | 193 | 192 | 1 | 99.5 |
+| 2024 | 176 | 176 | 0 | 100 |
+| 2025 | 183 | 183 | 0 | 100 |
+| all years | 1056 | 1053 | 3 | 99.7 |
+
+**BQ9 - (SCD 2) Which segments changed since the previous OSM extract, and how?**  
+`dbt/analyses/bq09_changed_segments.sql`
+
+_No rows._
+
+**BQ10 (new, uses dim_date) - How do cyclist crashes evolve per year, and how severe are they?**  
+`dbt/analyses/bq10_crashes_over_time.sql`
+
+| year | crashes | severe_crashes | pct_severe |
+|---|---|---|---|
+| 2021 | 272 | 38 | 14 |
+| 2022 | 230 | 32 | 13.9 |
+| 2023 | 192 | 38 | 19.8 |
+| 2024 | 176 | 34 | 19.3 |
+| 2025 | 183 | 35 | 19.1 |
+
+**BQ10 (continued) - Are crashes more frequent on working days, weekends or public holidays?**  
+`dbt/analyses/bq10b_crashes_by_day_type.sql`
+
+| day_type | days | crashes | crashes_per_day |
+|---|---|---|---|
+| working day | 1261 | 865 | 0.686 |
+| weekend | 510 | 170 | 0.333 |
+| public holiday | 55 | 18 | 0.327 |
+
+**BQ11 (new, from the MongoDB polls) - When are Vélo'v stations empty or full during the day?**  
+`dbt/analyses/bq11_velov_availability_by_hour.sql`
+
+| hour | polls | readings | pct_stations_empty | pct_stations_full | avg_bikes_per_station |
+|---|---|---|---|---|---|
+| 16 | 5 | 2295 | 12.7 | 1.9 | 6.7 |
+| 18 | 2 | 918 | 14.5 | 2.6 | 5.3 |
+| 19 | 4 | 1836 | 13.2 | 3.4 | 5.9 |
+
+Notes on the results:
+
+- BQ3 counts crashes per km of street, not per kilometre ridden: separated tracks and bus lanes
+  are on the busiest axes, so they collect more crashes per km. Bike traffic counts would be
+  needed to compare risk per trip (data not loaded yet).
+- BQ7: `VL1`, `VL4`, `VL7` are Voies Lyonnaises (the Métropole's cycle highways), named that way in
+  OpenStreetMap.
+- BQ11 only covers the hours polled so far; it fills up as `velov_poll` runs.
+- BQ9 has no rows because only one OSM extract has been loaded; the SCD 2 history was checked on
+  a test database with a second extract (renamed street, removed way).
+
 
 
 ## Results 2021–2025

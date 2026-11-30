@@ -110,3 +110,49 @@ models:
         data_tests: [not_null]
       - name: avg_daily_departures
         description: Estimated departures per day (sum over the stations), scaled to 24 h of polls.
+
+  - name: segment_index
+    description: >
+      Bikeability index, one row per current street segment, computed from the facts and the
+      dimensions over their whole time window (not stored in the facts, whose grain is the day).
+      Five parts scored 0-1 (infrastructure, safety, traffic exposure, Vélo'v services, surface),
+      weighted by the var index_weights; bikeability_index = 100 x weighted mean. Car counts,
+      slope, parking and pumps are not loaded yet and are not part of the index.
+    columns:
+      - name: segment_key
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              to: ref('dim_segment')
+              field: segment_key
+      - name: osm_way_id
+        data_tests: [unique, not_null]
+      - name: infra_code
+        description: Grand Lyon type where its lane covers at least half of the street, else the OSM type.
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_infrastructure')
+              field: infra_code
+      - name: infra_source
+        data_tests:
+          - accepted_values:
+              values: ["grandlyon", "osm"]
+      - name: maxspeed_used
+        description: Tagged speed limit, or the median tagged limit of the same road type.
+      - name: crash_density_per_km
+        description: (crashes + 2 x severe crashes) per km, BAAC years loaded, minimum length 100 m.
+      - name: s_infra
+        description: Protection score of the infrastructure, blended with the Grand Lyon lane by its coverage.
+      - name: s_safety
+        description: exp(-crash_density_per_km / safety_reference_density).
+      - name: s_traffic
+        description: 1 on car-free ways and separated facilities, else from the speed limit (20 -> 1 ... >70 -> 0).
+      - name: s_services
+        description: Vélo'v stations within 300 m, capped at 3, divided by 3.
+      - name: s_surface
+        description: Smooth paved 1, cobbles / compacted 0.5, unpaved 0.2; untagged roads 1, untagged paths 0.5.
+      - name: bikeability_index
+        description: 0 (hard to ride) to 100 (easy).
+        data_tests: [not_null]

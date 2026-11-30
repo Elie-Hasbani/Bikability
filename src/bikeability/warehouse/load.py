@@ -20,6 +20,7 @@ STEPS: dict[str, Callable[[Settings, WarehouseSettings], dict]] = {
     "create_bronze": lambda settings, dwh: bronze.create_schema(dwh),
     "load_bronze_segments": bronze.load_osm_segments,
     "load_bronze_crashes": bronze.load_crashes,
+    "load_bronze_velov_polls": bronze.load_velov_polls,
     "load_bronze_velov": bronze.load_velov,
     "load_bronze_grandlyon": bronze.load_grandlyon_lanes,
     "dbt_build": lambda settings, dwh: dbt.build(dwh),

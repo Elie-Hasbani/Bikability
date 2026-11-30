@@ -31,13 +31,19 @@ def stations_file(settings: Settings, day: str) -> Path:
 
 def poll_status(settings: Settings) -> dict:
     payload = get_json(feed_url("station_status"))
-    polled_at = datetime.now(timezone.utc)
+    polled_at = datetime.now(timezone.utc).replace(microsecond=0)
+    stations = len(payload.get("data", {}).get("stations", []))
+    if settings.mongo_uri:  # landing store: one MongoDB document per poll
+        from bikeability.velov import store
+
+        key = store.save_poll(settings, polled_at, payload)
+        log.info("Vélo'v poll: %s stations -> MongoDB %s.%s (%s)", stations, settings.mongo_db, store.COLLECTION, key)
+        return {"stations": stations, "mongodb": f"{settings.mongo_db}.{store.COLLECTION}", "poll": key}
     path = status_file(settings, polled_at.date().isoformat())
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps({"polled_at": polled_at.isoformat(timespec="seconds"), "payload": payload},
                             ensure_ascii=False) + "\n")
-    stations = len(payload.get("data", {}).get("stations", []))
     log.info("Vélo'v poll: %s stations -> %s", stations, path.name)
     return {"stations": stations, "file": path.name}
 

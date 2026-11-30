@@ -8,15 +8,27 @@ seed-paths: ["seeds"]
 snapshot-paths: ["snapshots"]
 test-paths: ["tests"]
 macro-paths: ["macros"]
+analysis-paths: ["analyses"]
 target-path: "target"
 clean-targets: ["target", "logs"]
 
 flags:
   send_anonymous_usage_stats: false
+  partial_parse: false  # always a full parse (about 1 s): no stale state between runs
 
 vars:
   # first year of dim_date; the last one is the current year or the latest BAAC year
   date_start_year: 2019
+  # bikeability index (gold.segment_index): weight of each part (renormalised to sum 1)
+  index_weights:
+    infra: 0.35
+    safety: 0.25
+    traffic: 0.20
+    services: 0.10
+    surface: 0.10
+  # weighted crashes per km (crash = 1, severe crash = 3) over the BAAC years at which
+  # the safety score falls to 1/e (0.37)
+  safety_reference_density: 10
 
 seeds:
   bikeability:

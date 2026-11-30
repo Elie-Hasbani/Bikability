@@ -87,6 +87,8 @@ class Settings:
     min_match_rate: float = 0.90  # data-quality gate: share of crashes matched to an OSM way
     use_osm_infra_fallback: bool = True  # infra_code from OSM tags when BAAC fields are not conclusive
     force_osm_rebuild: bool = False  # rebuild the OSM reference layers even if the cache is valid
+    mongo_uri: str = ""  # Vélo'v landing store (MongoDB); "" = JSONL files in Data/Velov/status
+    mongo_db: str = "velov"
 
     # ------------------------------------------------------------------ factories
     @classmethod
@@ -96,6 +98,8 @@ class Settings:
             "data_dir": _env("BIKEABILITY_DATA_DIR", str(PROJECT_ROOT / "Data")),
             "year": _env("BAAC_YEAR", str(baac_years()[-1])),
             "osm_pbf_file": _env("OSM_PBF_FILE", ""),
+            "mongo_uri": _env("MONGO_URI", ""),
+            "mongo_db": _env("MONGO_DB", "velov"),
         }
         values.update({key: value for key, value in overrides.items() if value is not None})
         return cls._coerce(values)
@@ -123,6 +127,8 @@ class Settings:
             min_match_rate=float(values.get("min_match_rate", 0.90)),
             use_osm_infra_fallback=_as_bool(values.get("use_osm_infra_fallback", True)),
             force_osm_rebuild=_as_bool(values.get("force_osm_rebuild", False)),
+            mongo_uri=str(values.get("mongo_uri", "") or ""),
+            mongo_db=str(values.get("mongo_db", "") or "velov"),
         )
 
     # ------------------------------------------------------------------ folders
